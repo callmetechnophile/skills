@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.3.2.5] - 2026-11-29 (feat/rust-core-v0.3)
+
+### Documentation
+- Reconciled `docs/releases/V0.3_ACCEPTANCE_CRITERIA.md` and PR #2 metadata with verified CI evidence (`46187591429` on `9e96d7951e763349292a0bb4c0440c760fc34d03`), preserving `NOT VERIFIED` on `RUST-AC-16`/`RUST-AC-17`, `DEFERRED` on `RUST-AC-19` and `OPT-01`–`OPT-03`, and all documented concurrency/crash-consistency limitations.
+
 ## [0.3.2.4] - 2026-11-29 (feat/rust-core-v0.3)
 
 ### Changed
