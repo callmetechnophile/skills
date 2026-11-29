@@ -289,7 +289,8 @@ pub struct InstalledTracker {
     pub github_api_base: String,
     pub github_raw_base: String,
     pub no_network: bool,
-    http_client: reqwest::Client,
+    timeout_secs: u64,
+    http_client: std::sync::OnceLock<reqwest::Client>,
 }
 
 impl InstalledTracker {
@@ -322,11 +323,6 @@ impl InstalledTracker {
         let ledger = ledger_path.as_ref().to_path_buf();
         let api_base = github_api_base.into().trim_end_matches('/').to_string();
         let raw_base = github_raw_base.into().trim_end_matches('/').to_string();
-        let http_client = reqwest::Client::builder()
-            .user_agent("automatic-skill-router/0.3.2")
-            .timeout(std::time::Duration::from_secs(timeout_secs))
-            .build()
-            .unwrap_or_default();
 
         Self {
             root_dir: root,
@@ -336,8 +332,19 @@ impl InstalledTracker {
             github_api_base: api_base,
             github_raw_base: raw_base,
             no_network,
-            http_client,
+            timeout_secs,
+            http_client: std::sync::OnceLock::new(),
         }
+    }
+
+    fn client(&self) -> &reqwest::Client {
+        self.http_client.get_or_init(|| {
+            reqwest::Client::builder()
+                .user_agent("automatic-skill-router/0.3.2")
+                .timeout(std::time::Duration::from_secs(self.timeout_secs))
+                .build()
+                .unwrap_or_default()
+        })
     }
 
     /// Loads the installed skills ledger safely, differentiating between:
@@ -1200,7 +1207,7 @@ impl InstalledTracker {
             self.github_api_base, owner, repo
         );
         let mut req = self
-            .http_client
+            .client()
             .get(&url)
             .header("Accept", "application/vnd.github.v3+json");
         let env_token = std::env::var("GITHUB_TOKEN").ok();
@@ -1299,7 +1306,7 @@ impl InstalledTracker {
             "{}/{}/{}/{}/{}",
             self.github_raw_base, owner, repo, commit_ref, file_path
         );
-        let mut req = self.http_client.get(&raw_url);
+        let mut req = self.client().get(&raw_url);
         let env_token = std::env::var("GITHUB_TOKEN").ok();
         let eff_token = token.or(env_token.as_deref());
         if let Some(t) = eff_token {

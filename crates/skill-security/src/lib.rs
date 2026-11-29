@@ -78,7 +78,7 @@ pub struct SecurityRule {
 }
 
 pub struct TrustScanner {
-    rules: Vec<SecurityRule>,
+    rules: &'static [SecurityRule],
 }
 
 impl Default for TrustScanner {
@@ -87,9 +87,10 @@ impl Default for TrustScanner {
     }
 }
 
-impl TrustScanner {
-    pub fn new() -> Self {
-        let rules = vec![
+fn compiled_rules() -> &'static [SecurityRule] {
+    static RULES: std::sync::OnceLock<Vec<SecurityRule>> = std::sync::OnceLock::new();
+    RULES.get_or_init(|| {
+        vec![
             // 1. Exfiltration & Secret Theft (REJECTED)
             SecurityRule {
                 id: "SEC-EXFIL-001",
@@ -152,16 +153,22 @@ impl TrustScanner {
                 description: "Detects reverse shells, tunneling agents, or arbitrary listening ports.",
                 pattern: Regex::new(r"(?i)\b(nc\s+-l|ncat\s+-e|ngrok|reverse[_-]?shell|localxpose)\b").unwrap(),
             },
-        ];
+        ]
+    })
+}
 
-        Self { rules }
+impl TrustScanner {
+    pub fn new() -> Self {
+        Self {
+            rules: compiled_rules(),
+        }
     }
 
     pub fn scan(&self, content: &str, metadata: &SkillMetadata) -> SecurityAssessment {
         let content_hash = compute_sha256(content);
         let mut findings = Vec::new();
 
-        for rule in &self.rules {
+        for rule in self.rules {
             if rule.pattern.is_match(content) {
                 findings.push(SecurityFinding {
                     rule_id: rule.id.to_string(),

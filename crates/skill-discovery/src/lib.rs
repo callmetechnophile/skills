@@ -75,7 +75,8 @@ pub struct DirectoryResolutionResult {
 }
 
 pub struct DirectoryResolver {
-    client: reqwest::Client,
+    client: std::sync::OnceLock<reqwest::Client>,
+    timeout_secs: u64,
     pub github_api_base: String,
     pub no_network: bool,
     tree_cache: std::sync::RwLock<HashMap<String, Vec<GitTreeItem>>>,
@@ -89,7 +90,9 @@ impl Default for DirectoryResolver {
 
 impl DirectoryResolver {
     pub fn new() -> Self {
-        Self::with_config("https://api.github.com", 15, false)
+        let api_base = std::env::var("SKILL_ROUTER_GITHUB_API_BASE")
+            .unwrap_or_else(|_| "https://api.github.com".to_string());
+        Self::with_config(api_base, 15, false)
     }
 
     pub fn with_api_base(api_base: impl Into<String>) -> Self {
@@ -97,17 +100,23 @@ impl DirectoryResolver {
     }
 
     pub fn with_config(api_base: impl Into<String>, timeout_secs: u64, no_network: bool) -> Self {
-        let client = reqwest::Client::builder()
-            .user_agent("automatic-skill-router/0.3.2")
-            .timeout(std::time::Duration::from_secs(timeout_secs))
-            .build()
-            .unwrap_or_default();
         Self {
-            client,
+            client: std::sync::OnceLock::new(),
+            timeout_secs,
             github_api_base: api_base.into().trim_end_matches('/').to_string(),
             no_network,
             tree_cache: std::sync::RwLock::new(HashMap::new()),
         }
+    }
+
+    fn http_client(&self) -> &reqwest::Client {
+        self.client.get_or_init(|| {
+            reqwest::Client::builder()
+                .user_agent("automatic-skill-router/0.3.2")
+                .timeout(std::time::Duration::from_secs(self.timeout_secs))
+                .build()
+                .unwrap_or_default()
+        })
     }
 
     pub fn clear_cache(&self) {
@@ -189,7 +198,7 @@ impl DirectoryResolver {
             self.github_api_base, owner, repo, branch
         );
         let mut req = self
-            .client
+            .http_client()
             .get(&url)
             .header("Accept", "application/vnd.github.v3+json");
         let env_token = std::env::var("GITHUB_TOKEN").ok();
@@ -444,7 +453,8 @@ pub struct SkillsDirectoryRegistry {
     pub index_path: PathBuf,
     pub endpoint: String,
     pub no_network: bool,
-    client: reqwest::Client,
+    timeout_secs: u64,
+    client: std::sync::OnceLock<reqwest::Client>,
 }
 
 impl SkillsDirectoryRegistry {
@@ -470,12 +480,19 @@ impl SkillsDirectoryRegistry {
             index_path,
             endpoint: endpoint.into(),
             no_network,
-            client: reqwest::Client::builder()
-                .user_agent("automatic-skill-router/0.3.2")
-                .timeout(std::time::Duration::from_secs(timeout_secs))
-                .build()
-                .unwrap_or_default(),
+            timeout_secs,
+            client: std::sync::OnceLock::new(),
         }
+    }
+
+    fn http_client(&self) -> &reqwest::Client {
+        self.client.get_or_init(|| {
+            reqwest::Client::builder()
+                .user_agent("automatic-skill-router/0.3.2")
+                .timeout(std::time::Duration::from_secs(self.timeout_secs))
+                .build()
+                .unwrap_or_default()
+        })
     }
 
     pub fn load_index(&self) -> SkillsDirectoryIndex {
@@ -607,7 +624,7 @@ impl SkillsDirectoryRegistry {
             let url = format!("{}?offset={}&limit={}", self.endpoint, offset, page_size);
 
             let res = self
-                .client
+                .http_client()
                 .get(&url)
                 .header("Accept", "application/json")
                 .send()

@@ -109,81 +109,157 @@ impl LexicalMatcher {
             .collect()
     }
 
-    pub fn compute_bm25(&self, skills: &[SkillMetadata], query: &str) -> Vec<(SkillMetadata, f32)> {
-        let query_tokens = self.tokenize(query);
-        if query_tokens.is_empty() || skills.is_empty() {
-            return skills.iter().map(|s| (s.clone(), 0.0)).collect();
-        }
+    fn scan_field_tokens(
+        text: &str,
+        weight: f32,
+        query_tokens: &[&[u8]],
+        min_q_len: usize,
+        max_q_len: usize,
+        q_tfs: &mut [f32],
+    ) -> f32 {
+        let mut field_len = 0.0f32;
+        let bytes = text.as_bytes();
+        let mut i = 0;
+        let n = bytes.len();
 
-        let n = skills.len() as f32;
-        let mut docs_tokens = Vec::with_capacity(skills.len());
-
-        for s in skills {
-            let name_tokens = self.tokenize(&s.name);
-            let tag_tokens = self.tokenize(&s.tags.join(" "));
-            let desc_tokens = self.tokenize(&s.description);
-
-            let mut tokens = Vec::new();
-            for _ in 0..3 {
-                tokens.extend(name_tokens.clone());
+        while i < n {
+            while i < n && !TOKEN_BYTE_TABLE[bytes[i] as usize] {
+                i += 1;
             }
-            for _ in 0..2 {
-                tokens.extend(tag_tokens.clone());
+            let start = i;
+            while i < n && TOKEN_BYTE_TABLE[bytes[i] as usize] {
+                i += 1;
             }
-            tokens.extend(desc_tokens);
-
-            let len = if tokens.is_empty() {
-                1.0
-            } else {
-                tokens.len() as f32
-            };
-            docs_tokens.push((tokens, len, s));
-        }
-
-        let avg_doc_len = docs_tokens.iter().map(|(_, l, _)| *l).sum::<f32>() / n;
-
-        let mut df_map: HashMap<String, f32> = HashMap::new();
-        for q_tok in &query_tokens {
-            let mut count = 0.0;
-            for (tokens, _, _) in &docs_tokens {
-                if tokens.contains(q_tok) {
-                    count += 1.0;
+            let len = i - start;
+            if len > 1 {
+                field_len += weight;
+                if len >= min_q_len && len <= max_q_len {
+                    let tok = &bytes[start..i];
+                    for (q_idx, qb) in query_tokens.iter().enumerate() {
+                        if qb.len() == len && tok.eq_ignore_ascii_case(qb) {
+                            q_tfs[q_idx] += weight;
+                        }
+                    }
                 }
             }
-            df_map.insert(q_tok.clone(), count);
+        }
+        field_len
+    }
+
+    pub fn compute_bm25_scores(&self, skills: &[SkillMetadata], query: &str) -> Vec<f32> {
+        let query_tokens = self.tokenize(query);
+        if query_tokens.is_empty() || skills.is_empty() {
+            return vec![0.0; skills.len()];
         }
 
-        let norm_query = query.to_lowercase().trim().to_string();
-        let mut results = Vec::new();
+        let query_bytes: Vec<&[u8]> = query_tokens.iter().map(|s| s.as_bytes()).collect();
+        let min_q_len = query_bytes.iter().map(|b| b.len()).min().unwrap_or(0);
+        let max_q_len = query_bytes.iter().map(|b| b.len()).max().unwrap_or(0);
 
-        for (tokens, doc_len, skill) in docs_tokens {
-            let mut tf_map: HashMap<&str, f32> = HashMap::new();
-            for tok in &tokens {
-                *tf_map.entry(tok.as_str()).or_insert(0.0) += 1.0;
+        let n_docs = skills.len();
+        let n = n_docs as f32;
+        let q_len = query_bytes.len();
+
+        let mut doc_lens = vec![0.0f32; n_docs];
+        let mut doc_q_tfs = vec![0.0f32; n_docs * q_len];
+        let mut df = vec![0.0f32; q_len];
+        let mut total_doc_len = 0.0f32;
+
+        for (doc_idx, s) in skills.iter().enumerate() {
+            let row = &mut doc_q_tfs[doc_idx * q_len..(doc_idx + 1) * q_len];
+            let mut dlen =
+                Self::scan_field_tokens(&s.name, 3.0, &query_bytes, min_q_len, max_q_len, row);
+            for tag in &s.tags {
+                dlen += Self::scan_field_tokens(tag, 2.0, &query_bytes, min_q_len, max_q_len, row);
             }
+            dlen += Self::scan_field_tokens(
+                &s.description,
+                1.0,
+                &query_bytes,
+                min_q_len,
+                max_q_len,
+                row,
+            );
 
+            if dlen == 0.0 {
+                dlen = 1.0;
+            }
+            doc_lens[doc_idx] = dlen;
+            total_doc_len += dlen;
+
+            for (q_idx, &tf_val) in row.iter().enumerate() {
+                if tf_val > 0.0 {
+                    df[q_idx] += 1.0;
+                }
+            }
+        }
+
+        let avg_doc_len = total_doc_len / n;
+        let idfs: Vec<f32> = df
+            .iter()
+            .map(|&d| ((1.0 + (n - d + 0.5) / (d + 0.5)).ln()).max(0.0))
+            .collect();
+
+        let norm_query = query.to_lowercase().trim().to_string();
+        let mut scores = Vec::with_capacity(n_docs);
+
+        for (doc_idx, skill) in skills.iter().enumerate() {
+            let doc_len = doc_lens[doc_idx];
+            let row = &doc_q_tfs[doc_idx * q_len..(doc_idx + 1) * q_len];
             let mut score: f32 = 0.0;
-            for q_tok in &query_tokens {
-                let tf = tf_map.get(q_tok.as_str()).copied().unwrap_or(0.0);
+
+            for q_idx in 0..q_len {
+                let tf = row[q_idx];
                 if tf == 0.0 {
                     continue;
                 }
-                let df = df_map.get(q_tok).copied().unwrap_or(0.0);
-                let idf = ((1.0 + (n - df + 0.5) / (df + 0.5)).ln()).max(0.0);
                 let num = tf * (self.k1 + 1.0);
                 let denom = tf + self.k1 * (1.0 - self.b + self.b * (doc_len / avg_doc_len));
-                score += idf * (num / denom);
+                score += idfs[q_idx] * (num / denom);
             }
 
-            if skill.name.to_lowercase().contains(&norm_query) {
+            if contains_ascii_ignore_case(&skill.name, &norm_query) {
                 score += 3.0;
             }
 
-            results.push(((*skill).clone(), score.max(0.0)));
+            scores.push(score.max(0.0));
         }
 
-        results
+        scores
     }
+
+    pub fn compute_bm25(&self, skills: &[SkillMetadata], query: &str) -> Vec<(SkillMetadata, f32)> {
+        let scores = self.compute_bm25_scores(skills, query);
+        skills.iter().cloned().zip(scores).collect()
+    }
+}
+
+const TOKEN_BYTE_TABLE: [bool; 256] = {
+    let mut table = [false; 256];
+    let mut b = 0usize;
+    while b < 256 {
+        let byte = b as u8;
+        table[b] = byte.is_ascii_alphanumeric()
+            || byte == b'+'
+            || byte == b'#'
+            || byte == b'.'
+            || byte == b'-';
+        b += 1;
+    }
+    table
+};
+
+#[inline]
+fn contains_ascii_ignore_case(haystack: &str, needle_lower: &str) -> bool {
+    if needle_lower.is_empty() {
+        return true;
+    }
+    let hb = haystack.as_bytes();
+    let nb = needle_lower.as_bytes();
+    if nb.len() > hb.len() {
+        return false;
+    }
+    hb.windows(nb.len()).any(|w| w.eq_ignore_ascii_case(nb))
 }
 
 pub struct EmbeddingMatcher;
@@ -361,11 +437,8 @@ impl HybridRanker {
         }
 
         let agent = target_agent.unwrap_or(&self.target_agent);
-        let lexical_results = self.lexical_matcher.compute_bm25(skills, query);
-        let max_lexical = lexical_results
-            .iter()
-            .map(|(_, s)| *s)
-            .fold(1.0_f32, f32::max);
+        let lexical_scores = self.lexical_matcher.compute_bm25_scores(skills, query);
+        let max_lexical = lexical_scores.iter().copied().fold(1.0_f32, f32::max);
 
         let semantic_results = self.embedding_matcher.compute_similarity(skills, query);
         let semantic_map: HashMap<String, f32> = semantic_results
@@ -376,7 +449,8 @@ impl HybridRanker {
         let mut scored = Vec::new();
         let mut rejections = Vec::new();
 
-        for (skill, raw_lexical) in lexical_results {
+        for (skill_ref, raw_lexical) in skills.iter().zip(lexical_scores) {
+            let skill = skill_ref.clone();
             let norm_lexical = (raw_lexical / max_lexical).min(1.0);
             let raw_semantic = semantic_map.get(&skill.id).copied().unwrap_or(0.0);
 

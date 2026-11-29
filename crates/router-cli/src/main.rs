@@ -300,8 +300,9 @@ async fn main() {
             if execute && dry_run {
                 Err("Cannot specify both --execute and --dry-run.".to_string())
             } else {
-                let resolver =
-                    DirectoryResolver::with_config("https://api.github.com", 15, cli.no_network);
+                let api_base = std::env::var("SKILL_ROUTER_GITHUB_API_BASE")
+                    .unwrap_or_else(|_| "https://api.github.com".to_string());
+                let resolver = DirectoryResolver::with_config(api_base, 15, cli.no_network);
                 let resolution = resolver
                     .resolve_skill_directory(&repo, &skill, None, None)
                     .await;

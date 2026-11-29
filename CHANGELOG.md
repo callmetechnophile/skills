@@ -2,6 +2,18 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.3.3] - 2026-11-29 (feat/rust-core-v0.3)
+
+### Added
+- **Cross-Engine Differential Parity Harness (`RUST-AC-16`):** Added `scripts/parity-harness.mjs` validating JSON-schema and behavioral parity between Node.js V0.2 and Rust `skill-router` across all 7 canonical E2E scenarios (`7/7 PASSED`), generating `docs/release/v0.3/evidence/ac-16-parity-report.json` and `.md`.
+- **Performance Benchmark Suite (`RUST-AC-17`):** Added `crates/router-core/benches/router_benchmarks.rs` (`harness = false`) with `--enforce-thresholds`, verifying cold-start (`P95 = 3.189 ms < 20.0 ms`) and 10,000-skill BM25 search (`P95 = 8.175 ms < 50.0 ms`), generating `docs/release/v0.3/evidence/ac-17-benchmark-report.json` and `.md`.
+- **CI Gates (`.github/workflows/test.yml`):** Added `RUST-AC-16` parity harness execution to `rust-ci` (Ubuntu, macOS, Windows), added `rust-bench` job enforcing `RUST-AC-17` thresholds on `ubuntu-latest`, and replaced active V0.2 syntax checks with `legacy-archive-check`.
+
+### Changed
+- **Performance Optimizations:** Added lazy `OnceLock<reqwest::Client>` initialization in `skill-discovery` and `skill-lifecycle`, static `OnceLock` regex rules in `skill-security::TrustScanner`, and zero-allocation `LexicalMatcher::compute_bm25_scores` with a precomputed token byte lookup table in `skill-ranking`.
+- **Discovery & CLI Testability:** Added `SKILL_ROUTER_GITHUB_API_BASE` environment override support in `skill-discovery::DirectoryResolver` and `router-cli` `install-skill`.
+- **Node.js V0.2 Retirement (`RUST-AC-19`):** Retired the active Node.js V0.2 runtime (`src/` and legacy `scripts/*.mjs`) and archived it under `tests/legacy-v0.2-reference/` as a test-only parity oracle; updated `package.json` to `0.3.0` and `README.md` to document `skill-router` as the sole production runtime.
+
 ## [0.3.2.5] - 2026-11-29 (feat/rust-core-v0.3)
 
 ### Documentation
