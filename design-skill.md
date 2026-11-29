@@ -668,6 +668,7 @@ Record:
 - Typography families, weights, scale, and line-height.
 - Spacing, container widths, radii, elevation, borders, and z-index tokens.
 - Motion principles, durations, easing, reduced-motion behavior, and fallback behavior.
+- Advanced interaction patterns evaluated/selected, their rationale, implementation classification, input/accessibility behavior, performance budgets, fallbacks, and verification status.
 - Component and icon conventions.
 - Chart choices and accessible alternatives, if applicable.
 - Anti-patterns explicitly prohibited for this project.
@@ -709,6 +710,9 @@ Before approving any UI implementation, verify:
 - [ ] Color is not the only status indicator.
 - [ ] Keyboard navigation and focus order are correct.
 - [ ] Reduced-motion preferences are respected.
+- [ ] Advanced interaction effects are justified by a user/product objective and have keyboard, touch, reduced-motion, and static fallbacks.
+- [ ] 3D, particle, and scroll-driven effects meet measured performance budgets on the minimum target device.
+- [ ] Agentic Build status, logs, progress, and outcomes are sourced from real execution events; approval and audit boundaries are enforced.
 
 Do not mark a checklist item as passed without inspecting the rendered UI, source implementation, or an appropriate test result. If no implementation exists yet, mark the item `PENDING IMPLEMENTATION`, not passed.
 
@@ -816,6 +820,84 @@ installed as dependencies, or consumed remotely. - Record exact
 components intended for use and any required adaptation. - If a library
 is unavailable or unverified, mark it `NOT VERIFIED`; do not claim it
 was installed or tested.
+
+### Advanced Interaction & Motion Pattern Registry
+
+This registry defines optional interaction patterns for projects whose product goals justify them. These patterns are not visual styles, mandatory features, or a checklist to implement in every interface. Evaluate them against user tasks, product identity, accessibility, implementation complexity, target-device capability, and measurable performance budgets.
+
+#### Pattern catalog
+
+| # | Pattern | Category | Intended behavior | Appropriate use cases | Main risks |
+|---:|---|---|---|---|---|
+| 1 | Liquid Cursor Reveal | Pointer-driven reveal | Use pointer position to reveal, mask, or uncover a bounded visual layer | Creative portfolios, visual storytelling, image-led landing pages | Pointer-only access, distracting movement, expensive masking |
+| 2 | 3D Page Flythrough | Spatial navigation transition | Move the camera or scene through a spatial composition to connect page sections or scenes | Immersive product stories, architectural or spatial showcases | Disorientation, motion sickness, navigation delay, GPU cost |
+| 3 | Object Click Momentum | Physics-based interaction | Apply an impulse to an object on activation, then simulate inertia and damping | Interactive product scenes, playful interfaces, spatial editors | Unpredictable motion, poor hit targets, physics complexity |
+| 4 | Particle Disintegration | Particle transition | Transform an object or visual layer into particles during a meaningful state transition | Creative storytelling, media transitions, celebratory or dismissive feedback | High rendering cost, reduced legibility, inaccessible information loss |
+| 5 | Genie Scroll | Scroll-driven transformation | Transform, compress, expand, or morph content in response to scroll progress | Editorial storytelling, long-form product narratives, portfolio sections | Scroll hijacking, loss of scroll control, reduced-motion complexity |
+| 6 | 3D Product Flip | 3D object inspection | Rotate or flip a product to expose alternate sides, states, or details | E-commerce product inspection, hardware showcases, configurable objects | Missing equivalent product imagery, touch/keyboard gaps, rendering cost |
+| 7 | Hyperspace Tunnel | Immersive scene transition | Use a tunnel-like spatial transition between distinct scenes or states | Branded experiences, game-like interfaces, immersive demonstrations | Excessive spectacle, motion sensitivity, delayed task completion |
+| 8 | Clip-path Reveal | Mask-based transition | Reveal content through geometric or path-based clipping | Image reveals, section entrances, editorial transitions | Text clipping, browser/performance edge cases, inaccessible hidden content |
+| 9 | Cylinder Carousel | 3D carousel navigation | Arrange selectable items around a cylindrical axis and rotate the collection | Small curated product collections, portfolios, media galleries | Poor discoverability, depth ambiguity, difficult mobile interaction |
+| 10 | Agentic Build | Agent-workflow visualization | Show real agent planning, tool execution, build stages, approvals, logs, and outcomes | AI coding tools, agent platforms, automation and build interfaces | Fabricated progress, opaque execution, unsafe approval flows, noisy telemetry |
+
+#### Selection and implementation rules
+
+For each candidate pattern:
+
+1. State the user problem or product objective it serves. Do not select a pattern solely because it looks impressive.
+2. Identify the exact screen, component, user action, and state transition where it applies.
+3. Classify the implementation as `BUILD FOR REAL`, `MOCK / INTEGRATE`, or `CUT ENTIRELY`:
+   - `BUILD FOR REAL`: custom interaction logic that is differentiating or requires product-specific behavior.
+   - `MOCK / INTEGRATE`: commodity animation or rendering behavior that can be implemented with a maintained, compatible library or service.
+   - `CUT ENTIRELY`: decorative complexity that does not improve usability, comprehension, feedback, conversion, or justified storytelling.
+4. Identify the implementation approach and verify the library, framework, browser/platform support, license, maintenance state, and compatibility with the approved stack before recommending a dependency.
+5. Estimate implementation complexity and runtime cost. Identify whether the pattern uses DOM/CSS, SVG, canvas, WebGL, WebGPU, a physics engine, or another rendering path.
+6. Define input behavior for pointer, touch, keyboard, and assistive technology. Hover or pointer movement must never be the only way to access content or functionality.
+7. Define loading, failure, fallback, and reduced-motion behavior. Core content and primary actions must remain available if the effect cannot render.
+8. Preserve native scrolling and browser navigation. Do not hijack scroll input or trap users in an animation sequence.
+9. Define measurable acceptance criteria before implementation. Where applicable, measure frame rate, main-thread work, interaction latency, memory use, bundle impact, and loading cost on the minimum supported device.
+10. Record the chosen pattern, rejected alternatives, implementation approach, fallback, performance budget, and verification status in `design.md`.
+
+#### Pattern-specific constraints
+
+- **Liquid Cursor Reveal:** provide a touch-friendly tap or explicit control equivalent. Keep revealed information available to keyboard and screen-reader users.
+- **3D Page Flythrough:** provide direct navigation to each destination and a reduced-motion transition. Never require users to complete a flythrough to reach content.
+- **Object Click Momentum:** use bounded motion, deterministic reset behavior, and accessible controls. Do not make precision selection depend on a moving target.
+- **Particle Disintegration:** retain semantic content and an accessible state change; the particle effect must be decorative rather than the only representation of important information.
+- **Genie Scroll:** retain native scroll behavior, allow users to skip the sequence, and ensure content is reachable without scroll-progress animation.
+- **3D Product Flip:** provide equivalent static images, labels, and controls. Support touch and keyboard operation, and do not make product details available only on the 3D surface.
+- **Hyperspace Tunnel:** reserve for justified transitions between distinct scenes. Provide a reduced-motion alternative and a way to bypass the transition.
+- **Clip-path Reveal:** ensure content remains semantically available and does not become permanently clipped when animation fails or is interrupted.
+- **Cylinder Carousel:** provide clear previous/next and direct-selection controls, keyboard support, visible item labels, and a non-3D fallback. Avoid inaccessible infinite rotation.
+- **Agentic Build:** display only events and state obtained from the actual execution system. Distinguish queued, running, awaiting approval, succeeded, failed, cancelled, and unknown states. Show meaningful task/tool context, timestamps, and errors where appropriate. Require explicit approval for consequential or destructive actions. Never fabricate logs, tool calls, completion percentages, or progress.
+
+#### Agentic Build is a workflow, not a decorative animation
+
+When Agentic Build is relevant, specify:
+- Agent/task state model and allowed state transitions.
+- Event source and provenance for every displayed status.
+- Task plan, current step, tool invocation, and result visibility appropriate to the user's role.
+- Human approval gates, cancellation, retry, timeout, and failure recovery.
+- Permission boundaries and audit trail for consequential actions.
+- Clear distinction between generated plan, proposed action, executed action, and verified result.
+- Honest progress reporting. If execution does not expose a reliable percentage, show the current step or state instead of inventing a percentage.
+
+Do not force this interface into a generic chat transcript. Use a task-oriented activity view when it improves supervision and accountability.
+
+#### Required output in design.md
+
+Add an `Advanced Interaction & Motion` section when one or more patterns are relevant. Record:
+- Patterns evaluated and selected, with the user objective for each.
+- Screen/component and triggering interaction.
+- Classification: `BUILD FOR REAL`, `MOCK / INTEGRATE`, or `CUT ENTIRELY`.
+- Rendering/implementation approach and verified dependencies.
+- Pointer, touch, keyboard, and assistive-technology behavior.
+- Reduced-motion, static, low-capability-device, and failure fallbacks.
+- Performance budget and measurement method.
+- Acceptance criteria and verification status.
+- For Agentic Build, event provenance, state model, approval boundaries, and audit behavior.
+
+If none of the patterns is justified, state that the registry was evaluated and no advanced pattern was selected. Do not add effects merely to populate this section.
 
 ### Visual Design Inspiration Registry
 
