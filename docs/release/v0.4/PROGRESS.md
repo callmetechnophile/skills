@@ -51,3 +51,18 @@
 - **Test Results:** PASS (6/6 in `skill-discovery`, 3/3 in `skill-registry`).
 - **Remaining Defects:** 100k SQLite scale benchmark and multi-process CLI concurrency test to be run in M3/M4.
 - **Next Task:** `M2-ONNX` — Evaluate candidate embedding models and implement `EmbeddingProvider` + optional `onnx` Cargo feature in `skill-ranking`.
+
+## Iteration 3 — Milestone 2 (ONNX Local Neural Embeddings)
+- **Task ID:** `M2-ONNX`
+- **Objective:** Evaluate candidate models and implement `EmbeddingProvider`, `ModelManager`, `WordPieceTokenizer`, optional `OnnxEmbeddingProvider` (`--features onnx`), and `HybridRetrievalBackend` with deterministic BM25 fallback.
+- **Files Modified:**
+  - `crates/skill-ranking/Cargo.toml`
+  - `crates/skill-ranking/src/embedding_provider.rs`
+  - `crates/skill-ranking/src/retrieval_backend.rs`
+  - `crates/skill-ranking/src/lib.rs`
+  - `docs/release/v0.4/DECISIONS.md`
+- **Implementation Summary:** Selected `sentence-transformers/all-MiniLM-L6-v2` (384-dim, Apache-2.0) in `ADR-003`. Implemented `ModelManager` (explicit local install + SHA-256 verification), `WordPieceTokenizer` (`MAX_SEQ_LEN=256`, `MAX_INPUT_BYTES=16KB`), `OnnxEmbeddingProvider` (`ort 2.0.0-rc.15` `load-dynamic` CPU), `validate_and_normalize_embedding` (NaN/Inf rejection), and `HybridRetrievalBackend` with automatic BM25 fallback.
+- **Tests Executed:** `cargo +stable-x86_64-pc-windows-gnu test -p skill-ranking --features onnx` and `cargo +stable-x86_64-pc-windows-gnu clippy -p skill-ranking --all-targets --features onnx -- -D warnings`.
+- **Test Results:** PASS (4/4 tests, 0 clippy warnings).
+- **Remaining Defects:** Live `.onnx` model inference against an external `onnxruntime` shared library is opt-in and requires user-installed model/runtime artifacts.
+- **Next Task:** `M3-HYBRID` — Wire SQLite FTS5 candidate generation + bounded `HybridRetrievalBackend` reranking in `router-core`, and benchmark 1k/10k/100k SQLite + FTS5 scale.

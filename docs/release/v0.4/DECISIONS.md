@@ -12,4 +12,11 @@
   - **Transactions & Concurrency:** Explicit `BEGIN IMMEDIATE` / `Transaction` support, `PRAGMA journal_mode = WAL`, `PRAGMA busy_timeout = 5000`, `PRAGMA foreign_keys = ON`.
 
 ## ADR-003: ONNX Runtime Integration & Model Selection
-- **Decision:** Pending M2 evaluation (will compare candidate embedding models and `ort` feature-gated CPU inference).
+- **ONNX Crate:** `ort = { version = "2.0.0-rc.10", default-features = false, features = ["std", "ndarray", "load-dynamic"] }` behind optional Cargo feature `onnx` in `skill-ranking`, `router-core`, and `router-cli`.
+  - Using `load-dynamic` avoids build-time native binary downloads, respects offline environments, and works across Linux/macOS/Windows without MSVC-only static linking requirements.
+- **Candidate Model Comparison:**
+  1. `sentence-transformers/all-MiniLM-L6-v2` (384 dims, Apache-2.0, ~23 MB INT8 / ~90 MB FP32, WordPiece 256 max tokens, low CPU latency & RAM) — **Selected Default**.
+  2. `BAAI/bge-small-en-v1.5` (384 dims, MIT, ~34 MB INT8 / ~133 MB FP32, slightly higher latency).
+  3. `intfloat/e5-small-v2` (384 dims, MIT, requires asymmetric `"query: "` / `"passage: "` prefixing).
+  4. `nomic-ai/nomic-embed-text-v1.5` (768 dims, Apache-2.0, ~547 MB, too heavy for <20ms/50ms local CLI budgets).
+- **Acquisition & Security Policy:** No implicit network downloads. Models are installed explicitly via `model-install` (copying/verifying local artifacts or explicit URL with mandatory SHA-256 checksum verification against `model-manifest.json`).
