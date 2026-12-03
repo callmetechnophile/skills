@@ -5,7 +5,11 @@
 - **Rationale:** Preserves V0.3 crate boundaries, minimizes build/CI overhead, and keeps V0.3 CLI/JSON contracts intact.
 
 ## ADR-002: SQLite Integration Choice (`rusqlite` with `bundled` vs `sqlx`)
-- **Decision:** Pending M1 evaluation (will compare `rusqlite` vs `sqlx` on binary size, build complexity, async compatibility, transactions, cross-platform Windows GNU/MSVC + macOS + Linux support, and FTS5 support).
+- **Decision:** Selected **`rusqlite` (`0.32`, `features = ["bundled"]`)**. Do not add `sqlx`.
+- **Rationale:**
+  - **Binary size & compile speed:** Minimal dependency tree with no proc-macro compile-time DB requirement.
+  - **Cross-platform:** `bundled` compiles `libsqlite3` statically with `SQLITE_ENABLE_FTS5` enabled on Linux, macOS, and Windows GNU/MSVC.
+  - **Transactions & Concurrency:** Explicit `BEGIN IMMEDIATE` / `Transaction` support, `PRAGMA journal_mode = WAL`, `PRAGMA busy_timeout = 5000`, `PRAGMA foreign_keys = ON`.
 
 ## ADR-003: ONNX Runtime Integration & Model Selection
 - **Decision:** Pending M2 evaluation (will compare candidate embedding models and `ort` feature-gated CPU inference).

@@ -5,6 +5,12 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use thiserror::Error;
 
+pub mod catalogue_store;
+pub use catalogue_store::{
+    validate_skill_id, CatalogFilter, CatalogPage, CatalogStats, CatalogStoreError,
+    CatalogSyncCheckpoint, CatalogueStore, IndexBuilder, StoredEmbedding,
+};
+
 #[derive(Error, Debug)]
 pub enum RegistryError {
     #[error("Skill not found: {0}")]

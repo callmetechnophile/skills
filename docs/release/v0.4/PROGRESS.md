@@ -34,3 +34,20 @@
 - **Test Results:** PASS (`1k`: BM25 P95 `0.43ms` / Hybrid P95 `25.41ms` / RSS `10.2MB`; `10k`: BM25 P95 `4.65ms` / Hybrid P95 `247.15ms` / RSS `44.0MB`; `100k`: BM25 P95 `56.63ms` / Hybrid P95 `2437.29ms` / RSS `345.1MB`).
 - **Remaining Defects:** None.
 - **Next Task:** `M1-SQLITE` — Evaluate `rusqlite` vs `sqlx` and implement `CatalogueStore` + `SqliteCatalogueStore` with WAL, FTS5, migrations, and 100k tests.
+
+## Iteration 2 — Milestone 1 (SQLite Catalogue Infrastructure)
+- **Task ID:** `M1-SQLITE`
+- **Objective:** Implement `CatalogueStore` & `IndexBuilder` traits in `skill-registry` and `SqliteCatalogueStore` in `skill-discovery` using `rusqlite` (`0.32`, `bundled`).
+- **Files Modified:**
+  - `Cargo.toml`
+  - `crates/skill-discovery/Cargo.toml`
+  - `crates/skill-registry/src/catalogue_store.rs`
+  - `crates/skill-registry/src/lib.rs`
+  - `crates/skill-discovery/src/sqlite_store.rs`
+  - `crates/skill-discovery/src/lib.rs`
+  - `docs/release/v0.4/DECISIONS.md`
+- **Implementation Summary:** Implemented normalized SQLite schema (`skills`, `repositories`, `skill_tags`, `catalogue_metadata`, `sync_checkpoints`, `index_metadata`, `skills_fts` FTS5, `skill_embeddings`), WAL mode, 5000ms busy timeout, `TransactionBehavior::Immediate`, parameterized SQL, corruption/schema-version checks, and JSON index import/export.
+- **Tests Executed:** `cargo +stable-x86_64-pc-windows-gnu test -p skill-registry -p skill-discovery`
+- **Test Results:** PASS (6/6 in `skill-discovery`, 3/3 in `skill-registry`).
+- **Remaining Defects:** 100k SQLite scale benchmark and multi-process CLI concurrency test to be run in M3/M4.
+- **Next Task:** `M2-ONNX` — Evaluate candidate embedding models and implement `EmbeddingProvider` + optional `onnx` Cargo feature in `skill-ranking`.

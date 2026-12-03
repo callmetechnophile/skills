@@ -9,6 +9,9 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use thiserror::Error;
 
+pub mod sqlite_store;
+pub use sqlite_store::{SqliteCatalogueStore, CURRENT_SCHEMA_VERSION};
+
 pub const MAX_SYNC_LIMIT: usize = 10_000;
 
 #[derive(Error, Debug)]
