@@ -465,34 +465,47 @@ impl EmbeddingProvider for OnnxEmbeddingProvider {
             ])
             .map_err(|e| EmbeddingError::InferenceFailed(e.to_string()))?;
 
-        let (_shape, data) = outputs[0]
+        let (shape, data) = outputs[0]
             .try_extract_tensor::<f32>()
             .map_err(|e| EmbeddingError::InvalidOutput(e.to_string()))?;
 
         let dims = self.manifest.dims;
+        let shape_dims: Vec<usize> = shape.iter().map(|&d| d.max(0) as usize).collect();
         let mut out = Vec::with_capacity(batch_len);
-        for b in 0..batch_len {
-            let mut pooled = vec![0.0f32; dims];
-            let mut mask_sum = 0.0f32;
-            for s in 0..seq_len {
-                let m = attention_mask[b * seq_len + s] as f32;
-                if m > 0.0 {
-                    mask_sum += m;
-                    let base = (b * seq_len + s) * dims;
-                    if base + dims <= data.len() {
+        if shape_dims == [batch_len, seq_len, dims] {
+            for b in 0..batch_len {
+                let mut pooled = vec![0.0f32; dims];
+                let mut mask_sum = 0.0f32;
+                for s in 0..seq_len {
+                    let m = attention_mask[b * seq_len + s] as f32;
+                    if m > 0.0 {
+                        mask_sum += m;
+                        let base = (b * seq_len + s) * dims;
                         for d in 0..dims {
                             pooled[d] += data[base + d] * m;
                         }
                     }
                 }
-            }
-            if mask_sum > 0.0 {
-                for v in &mut pooled {
-                    *v /= mask_sum;
+                if mask_sum > 0.0 {
+                    for v in &mut pooled {
+                        *v /= mask_sum;
+                    }
                 }
+                validate_and_normalize_embedding(&mut pooled, dims)?;
+                out.push(pooled);
             }
-            validate_and_normalize_embedding(&mut pooled, dims)?;
-            out.push(pooled);
+        } else if shape_dims == [batch_len, dims] {
+            for b in 0..batch_len {
+                let start = b * dims;
+                let mut pooled = data[start..start + dims].to_vec();
+                validate_and_normalize_embedding(&mut pooled, dims)?;
+                out.push(pooled);
+            }
+        } else {
+            return Err(EmbeddingError::InvalidOutput(format!(
+                "Unexpected ONNX output tensor shape {:?}; expected [{}, {}, {}] or [{}, {}]",
+                shape_dims, batch_len, seq_len, dims, batch_len, dims
+            )));
         }
         Ok(out)
     }
@@ -598,6 +611,97 @@ mod tests {
             ModelManager::validate_manifest(&m),
             Err(EmbeddingError::InvalidMetadata(_))
         ));
+    }
+
+    #[test]
+    fn test_missing_model_and_vocab_files_rejected() {
+        let temp_dir = std::env::temp_dir().join(format!("onnx_missing_{}", uuid_like()));
+        fs::create_dir_all(&temp_dir).unwrap();
+
+        // Missing manifest -> ModelNotFound
+        assert!(matches!(
+            ModelManager::verify_model(&temp_dir),
+            Err(EmbeddingError::ModelNotFound(_))
+        ));
+
+        // Manifest present, missing model.onnx -> ModelNotFound
+        let manifest = ModelManifest {
+            sha256: "a".repeat(64),
+            ..Default::default()
+        };
+        fs::write(
+            temp_dir.join("manifest.json"),
+            serde_json::to_string(&manifest).unwrap(),
+        )
+        .unwrap();
+        assert!(matches!(
+            ModelManager::verify_model(&temp_dir),
+            Err(EmbeddingError::ModelNotFound(_))
+        ));
+
+        // model.onnx present with matching sha256, missing vocab.txt -> ModelNotFound
+        let model_path = temp_dir.join("model.onnx");
+        fs::write(&model_path, b"dummy").unwrap();
+        let sha = ModelManager::sha256_file(&model_path).unwrap();
+        let manifest_with_sha = ModelManifest {
+            sha256: sha,
+            ..Default::default()
+        };
+        fs::write(
+            temp_dir.join("manifest.json"),
+            serde_json::to_string(&manifest_with_sha).unwrap(),
+        )
+        .unwrap();
+        assert!(matches!(
+            ModelManager::verify_model(&temp_dir),
+            Err(EmbeddingError::ModelNotFound(_))
+        ));
+
+        let _ = fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_embedding_validation_rejects_wrong_dims_and_inf() {
+        let mut wrong_dims = vec![1.0f32, 0.0];
+        assert!(matches!(
+            validate_and_normalize_embedding(&mut wrong_dims, 3),
+            Err(EmbeddingError::InvalidOutput(_))
+        ));
+
+        let mut has_inf = vec![f32::INFINITY, 1.0];
+        assert!(matches!(
+            validate_and_normalize_embedding(&mut has_inf, 2),
+            Err(EmbeddingError::InvalidOutput(_))
+        ));
+
+        let mut zero_norm = vec![0.0f32, 0.0];
+        assert!(validate_and_normalize_embedding(&mut zero_norm, 2).is_ok());
+        assert_eq!(zero_norm, vec![0.0, 0.0]);
+    }
+
+    #[cfg(feature = "onnx")]
+    #[test]
+    #[ignore = "requires onnxruntime shared library (ORT_DYLIB_PATH)"]
+    fn test_invalid_onnx_bytes_rejected_cleanly() {
+        let temp_dir = std::env::temp_dir().join(format!("onnx_corrupt_{}", uuid_like()));
+        let src_dir = temp_dir.join("src");
+        let dest_dir = temp_dir.join("dest");
+        fs::create_dir_all(&src_dir).unwrap();
+
+        let src_model = src_dir.join("model.onnx");
+        let src_vocab = src_dir.join("vocab.txt");
+        fs::write(&src_model, b"not-a-valid-onnx-protobuf").unwrap();
+        fs::write(&src_vocab, "[PAD]\n[UNK]\n[CLS]\n[SEP]\nrust\n").unwrap();
+
+        let manifest = ModelManifest {
+            sha256: ModelManager::sha256_file(&src_model).unwrap(),
+            ..Default::default()
+        };
+        ModelManager::install_from_local(&src_model, &src_vocab, &manifest, &dest_dir).unwrap();
+        let res = OnnxEmbeddingProvider::load(&dest_dir);
+        assert!(matches!(res, Err(EmbeddingError::InferenceFailed(_))));
+
+        let _ = fs::remove_dir_all(&temp_dir);
     }
 
     fn uuid_like() -> u128 {

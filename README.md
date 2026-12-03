@@ -130,9 +130,16 @@ skill-router search "postgres query optimization" --ngram --json
 skill-router search "postgres query optimization" --neural --no-network --json
 
 # Explicit local ONNX model management (never auto-downloads)
+# Note: `ort` uses `load-dynamic`; set ORT_DYLIB_PATH if onnxruntime is not in system PATH
+# Pinned default model: sentence-transformers/all-MiniLM-L6-v2
+#   revision: 1110a243fdf4706b3f48f1d95db1a4f5529b4d41 (Apache-2.0)
+#   model.onnx sha256: 6fd5d72fe4589f189f8ebc006442dbb529bb7ce38f8082112682524616046452
 skill-router model-info
 skill-router model-install --model-file ./model.onnx --vocab-file ./vocab.txt --sha256 <64-hex-sha256>
 skill-router model-verify
+
+# Optional live-model retrieval quality & latency evaluation (requires ORT_DYLIB_PATH & installed model)
+cargo bench -p router-core --features onnx --bench v04_onnx_live_eval -- --enforce-live
 ```
 
 ---

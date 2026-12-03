@@ -98,3 +98,17 @@ jobs:
             if (!manifest.schema_version) throw new Error("Manifest schema version missing");
             console.log("Manifest valid.");
           '
+
+  onnx-live-eval:
+    name: Optional Live ONNX Model Verification
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' && vars.ENABLE_LIVE_ONNX_TEST == 'true'
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Run Live ONNX Evaluation (requires pre-staged SKILL_ROUTER_MODEL_DIR & ORT_DYLIB_PATH)
+        run: cargo bench -p router-core --features onnx --bench v04_onnx_live_eval -- --enforce-live

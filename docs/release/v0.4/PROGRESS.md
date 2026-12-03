@@ -124,3 +124,25 @@
 - **Test Results:** PASS (all local gates green).
 - **Remaining Defects:** None.
 - **Next Task:** Watch GitHub Actions CI on `origin feat/v0.4-enterprise-local-models` and deliver final V0.4 report.
+
+## Iteration 8 — Live ONNX Inference Verification (`all-MiniLM-L6-v2`)
+- **Task ID:** `M2-LIVE-ONNX`
+- **Objective:** Close the V0.4 ONNX live-inference verification gap using a real locally installed `sentence-transformers/all-MiniLM-L6-v2` model on CPU.
+- **Files Modified:**
+  - `.gitignore`
+  - `crates/skill-ranking/src/embedding_provider.rs`
+  - `crates/router-core/src/lib.rs`
+  - `crates/router-core/Cargo.toml`
+  - `crates/router-core/benches/v04_onnx_live_eval.rs`
+  - `benchmarks/v0.4/real_queries.json`
+  - `.github/workflows/test.yml`
+  - `README.md`
+  - `docs/release/v0.4/ACCEPTANCE_CRITERIA.md`
+  - `docs/releases/V0.4_ACCEPTANCE_CRITERIA.md`
+  - `docs/release/v0.4/DECISIONS.md`
+  - `docs/release/v0.4/evidence/onnx-live-verification.json`
+  - `docs/release/v0.4/evidence/onnx-live-verification.md`
+- **Implementation Summary:** Strictly validated ONNX output tensor shapes in `OnnxEmbeddingProvider::embed_batch`, persisted lazy candidate embeddings in `SkillRouter::search_catalogue`, added failure-handling unit tests + live corrupt-ONNX test, built `v04_onnx_live_eval` benchmark + `benchmarks/v0.4/real_queries.json`, and added optional `workflow_dispatch` `onnx-live-eval` CI job.
+- **Tests Executed:** `v04_onnx_live_eval --enforce-live` (synthetic `eval`/`tune` + `3,242` real repo skills), `skill-ranking --features onnx` (7 unit + 1 ignored live-ORT), `skill-router search --neural --no-network`, and full workspace/CI gates.
+- **Test Results:** PASS (`real-repo:3242` `neural_only`: `MRR@10=0.833`, `Rec@10=0.847`, `nDCG@10=0.771`, `P95=136.25ms` vs `bm25`: `MRR@10=0.623`, `Rec@10=0.611`, `nDCG@10=0.505`).
+- **Remaining Defects:** None.

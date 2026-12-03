@@ -9,3 +9,6 @@ build/
 target/
 *.log
 .installed-skills.json
+
+.skill-router/
+*.onnx

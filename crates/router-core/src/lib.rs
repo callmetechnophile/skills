@@ -391,7 +391,8 @@ impl SkillRouter {
         query: &str,
         opts: &EnterpriseSearchOptions,
     ) -> Result<EnterpriseSearchResult, RouterError> {
-        let store = self.open_sqlite_store(opts.db_path.as_deref())?;
+        #[allow(unused_mut)]
+        let mut store = self.open_sqlite_store(opts.db_path.as_deref())?;
         let candidate_limit = opts.candidate_limit.max(opts.limit).clamp(1, 500);
         let candidates = store.search(query, &opts.filter, candidate_limit)?;
 
@@ -414,6 +415,40 @@ impl SkillRouter {
                         if let Ok(embs) = store.get_embeddings_for_ids(&ids, prov.model_id()) {
                             for e in embs {
                                 cached_embeddings.insert(e.skill_id, e.vector);
+                            }
+                        }
+                        // Compute and persist any missing candidate embeddings on demand
+                        let missing: Vec<&skill_registry::SkillMetadata> = candidates
+                            .iter()
+                            .filter(|c| !cached_embeddings.contains_key(&c.id))
+                            .collect();
+                        if !missing.is_empty() {
+                            let mut to_persist = Vec::new();
+                            for chunk in missing.chunks(skill_ranking::MAX_BATCH_SIZE) {
+                                let texts: Vec<String> = chunk
+                                    .iter()
+                                    .map(|c| {
+                                        format!("{} {} {}", c.name, c.description, c.tags.join(" "))
+                                    })
+                                    .collect();
+                                let refs: Vec<&str> = texts.iter().map(|s| s.as_str()).collect();
+                                if let Ok(vecs) = prov.embed_batch(&refs) {
+                                    for ((sk, txt), vec) in
+                                        chunk.iter().zip(texts.iter()).zip(vecs.into_iter())
+                                    {
+                                        cached_embeddings.insert(sk.id.clone(), vec.clone());
+                                        to_persist.push(skill_registry::StoredEmbedding {
+                                            skill_id: sk.id.clone(),
+                                            model_id: prov.model_id().to_string(),
+                                            dims: prov.dimensions(),
+                                            vector: vec,
+                                            content_sha256: skill_registry::compute_sha256(txt),
+                                        });
+                                    }
+                                }
+                            }
+                            if !to_persist.is_empty() {
+                                let _ = store.upsert_embeddings_batch(&to_persist);
                             }
                         }
                         provider_box = Some(Box::new(prov));

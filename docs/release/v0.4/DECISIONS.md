@@ -19,7 +19,7 @@
   2. `BAAI/bge-small-en-v1.5` (384 dims, MIT, ~34 MB INT8 / ~133 MB FP32, slightly higher latency).
   3. `intfloat/e5-small-v2` (384 dims, MIT, requires asymmetric `"query: "` / `"passage: "` prefixing).
   4. `nomic-ai/nomic-embed-text-v1.5` (768 dims, Apache-2.0, ~547 MB, too heavy for <20ms/50ms local CLI budgets).
-- **Acquisition & Security Policy:** No implicit network downloads. Models are installed explicitly via `model-install` (copying/verifying local artifacts or explicit URL with mandatory SHA-256 checksum verification against `model-manifest.json`).
+- **Acquisition & Security Policy:** No implicit network downloads. Models are installed explicitly via `model-install` (copying/verifying local artifacts or explicit URL with mandatory SHA-256 checksum verification against `model-manifest.json`). When `onnxruntime` is not on the system library path, set `ORT_DYLIB_PATH` to the `onnxruntime` shared library (`ort` `load-dynamic`). Live CPU inference is verified against `sentence-transformers/all-MiniLM-L6-v2` revision `1110a243fdf4706b3f48f1d95db1a4f5529b4d41` in `docs/release/v0.4/evidence/onnx-live-verification.md`.
 
 ## ADR-004: Defer Optional TUI (`ratatui`, Milestone 6)
 - **Decision:** Defer the optional `ratatui` TUI (`V0.4-AC-07` / `OPT-03`) to post-V0.4.

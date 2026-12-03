@@ -1,0 +1,115 @@
+{
+  "schema_version": "1.0",
+  "dataset_type": "real-repo-skills-v1",
+  "description": "12 real-world developer queries mapped to verified skill IDs in skills/community and skills/core",
+  "queries": [
+    {
+      "id": "rq01",
+      "domain": "rust",
+      "query": "rust async tokio concurrency patterns",
+      "relevant": {
+        "rust-async-patterns": 2,
+        "rust-pro": 2
+      }
+    },
+    {
+      "id": "rq02",
+      "domain": "postgres",
+      "query": "postgresql query optimization indexing performance",
+      "relevant": {
+        "postgres-best-practices": 2,
+        "postgresql-optimization": 2,
+        "neon-postgres": 1
+      }
+    },
+    {
+      "id": "rq03",
+      "domain": "react",
+      "query": "react component patterns typescript hooks best practices",
+      "relevant": {
+        "react-best-practices": 2,
+        "react-patterns": 2
+      }
+    },
+    {
+      "id": "rq04",
+      "domain": "docker",
+      "query": "docker container image compose multi-container",
+      "relevant": {
+        "docker-management": 2,
+        "docker-compose": 2
+      }
+    },
+    {
+      "id": "rq05",
+      "domain": "kubernetes",
+      "query": "kubernetes cluster workload deployment helm charts",
+      "relevant": {
+        "kubernetes-ops": 2,
+        "helm-charts": 2
+      }
+    },
+    {
+      "id": "rq06",
+      "domain": "security",
+      "query": "oauth jwt authentication vulnerability hunting",
+      "relevant": {
+        "hunt-oauth": 2,
+        "hunt-jwt-crypto": 2
+      }
+    },
+    {
+      "id": "rq07",
+      "domain": "graphql",
+      "query": "graphql schema design api architecture",
+      "relevant": {
+        "graphql-architect": 2,
+        "graphql": 2
+      }
+    },
+    {
+      "id": "rq08",
+      "domain": "python",
+      "query": "python fastapi backend api development",
+      "relevant": {
+        "fastapi-pro": 2,
+        "python-fastapi-development": 2
+      }
+    },
+    {
+      "id": "rq09",
+      "domain": "terraform",
+      "query": "terraform aws infrastructure as code",
+      "relevant": {
+        "terraform-skill": 2,
+        "terraform-aws": 2
+      }
+    },
+    {
+      "id": "rq10",
+      "domain": "testing",
+      "query": "playwright browser end to end testing",
+      "relevant": {
+        "playwright-skill": 2,
+        "e2e-testing-patterns": 2
+      }
+    },
+    {
+      "id": "rq11",
+      "domain": "routing",
+      "query": "automatic skill router task triage",
+      "relevant": {
+        "automatic-skill-router": 2,
+        "sort-the-issue": 2
+      }
+    },
+    {
+      "id": "rq12",
+      "domain": "docs",
+      "query": "collaborative technical documentation coauthoring",
+      "relevant": {
+        "doc-coauthoring": 2
+      }
+    }
+  ]
+}

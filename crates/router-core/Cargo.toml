@@ -39,3 +39,7 @@ harness = false
 [[bench]]
 name = "v04_sqlite_benchmarks"
 harness = false
+
+[[bench]]
+name = "v04_onnx_live_eval"
+harness = false
