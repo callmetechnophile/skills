@@ -1,18 +1,11 @@
 {
   "name": "automatic-agent-skill-router",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "scripts": {
-    "sort": "node src/router.mjs sort",
-    "route": "node src/router.mjs route",
-    "find": "node scripts/find-skill.mjs",
-    "sync:catalog": "node scripts/sync-skillsdirectory.mjs",
-    "install:skill": "node scripts/install-skill.mjs",
-    "list:skills": "node scripts/list-skills.mjs",
-    "verify:skills": "node scripts/verify-skills.mjs",
-    "update:skills": "node scripts/update-skills.mjs",
-    "test": "node --test tests/**/*.test.mjs"
+    "test": "node scripts/parity-harness.mjs",
+    "test:legacy-archive": "node --test tests/legacy-v0.2-reference/tests/**/*.test.mjs"
   },
   "engines": {
     "node": ">=20"
