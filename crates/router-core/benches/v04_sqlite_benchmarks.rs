@@ -5,6 +5,7 @@ use skill_registry::{CatalogueStore, SkillMetadata};
 use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
+#[cfg(target_os = "windows")]
 use std::process::Command;
 use std::time::Instant;
 
