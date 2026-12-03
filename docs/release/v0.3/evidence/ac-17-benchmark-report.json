@@ -1,7 +1,7 @@
 {
   "criterion": "RUST-AC-17",
   "status": "VERIFIED",
-  "commit_sha": "a33bb0739d0b24fe2fb9023134e612c03c6b2ff2",
+  "commit_sha": "579a7cb03b70fd72207f9c090a48371e81ed830c",
   "os": "windows",
   "arch": "x86_64",
   "rust_version": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
@@ -13,29 +13,29 @@
   "cold_start_passed": true,
   "cold_start": {
     "sample_count": 100,
-    "min_ms": 0.058100000000000006,
-    "p50_ms": 0.0791,
-    "p95_ms": 0.14400000000000002,
-    "p99_ms": 0.2986,
-    "max_ms": 0.2986,
-    "mean_ms": 0.086136,
-    "throughput_ops_per_sec": 11609.547692021917
+    "min_ms": 0.0558,
+    "p50_ms": 0.0574,
+    "p95_ms": 0.13999999999999999,
+    "p99_ms": 0.23829999999999998,
+    "max_ms": 0.23829999999999998,
+    "mean_ms": 0.06478699999999998,
+    "throughput_ops_per_sec": 15435.195332396937
   },
   "bm25_corpus_size": 10000,
   "bm25_index_residency": "memory-resident",
-  "bm25_corpus_build_ms": 36.0597,
+  "bm25_corpus_build_ms": 24.7644,
   "bm25_query_count": 20,
   "bm25_warmup_samples": 5,
   "bm25_threshold_p95_ms": 50.0,
   "bm25_passed": true,
   "bm25_search": {
     "sample_count": 100,
-    "min_ms": 1.8672,
-    "p50_ms": 3.6738999999999997,
-    "p95_ms": 8.0903,
-    "p99_ms": 13.6773,
-    "max_ms": 13.6773,
-    "mean_ms": 4.309202000000001,
-    "throughput_ops_per_sec": 232.06152786525203
+    "min_ms": 1.7846,
+    "p50_ms": 2.729,
+    "p95_ms": 5.5052,
+    "p99_ms": 6.430199999999999,
+    "max_ms": 6.430199999999999,
+    "mean_ms": 3.029985000000001,
+    "throughput_ops_per_sec": 330.0346371351672
   }
 }

@@ -108,3 +108,19 @@
 - **Test Results:** Pending full M7 validation.
 - **Remaining Defects:** None.
 - **Next Task:** `M7-CI-DOCS` — Update CI workflow (`.github/workflows/test.yml`), `README.md`, `CHANGELOG.md`, `AGENTS.md`, `docs/releases/V0.4_ACCEPTANCE_CRITERIA.md`, run all gates, commit, push, and verify cross-platform CI.
+
+## Iteration 7 — Milestone 7 (CI, Documentation & Final Verification)
+- **Task ID:** `M7-CI-DOCS`
+- **Objective:** Update CI workflow (`.github/workflows/test.yml`), `README.md`, `CHANGELOG.md`, `docs/releases/V0.4_ACCEPTANCE_CRITERIA.md`, run all local V0.3+V0.4 gates, and push to `origin feat/v0.4-enterprise-local-models`.
+- **Files Modified:**
+  - `.github/workflows/test.yml`
+  - `README.md`
+  - `CHANGELOG.md`
+  - `crates/router-core/src/lib.rs`
+  - `docs/releases/V0.4_ACCEPTANCE_CRITERIA.md`
+  - `docs/release/v0.4/ACCEPTANCE_CRITERIA.md`
+  - `docs/release/v0.4/PROGRESS.md`
+- **Tests Executed:** `fmt --check`, `check --workspace`, `test --workspace` (56 tests), `test -p skill-ranking --features onnx` (5 tests), `check -p router-cli --features onnx`, `clippy -D warnings`, `build --release -p router-cli`, `npm run test:legacy-archive` (33/33), `parity-harness.mjs` (7/7), `router_benchmarks --enforce-thresholds`.
+- **Test Results:** PASS (all local gates green).
+- **Remaining Defects:** None.
+- **Next Task:** Watch GitHub Actions CI on `origin feat/v0.4-enterprise-local-models` and deliver final V0.4 report.

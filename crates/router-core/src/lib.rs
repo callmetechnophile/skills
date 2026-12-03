@@ -395,8 +395,10 @@ impl SkillRouter {
         let candidate_limit = opts.candidate_limit.max(opts.limit).clamp(1, 500);
         let candidates = store.search(query, &opts.filter, candidate_limit)?;
 
-        let cached_embeddings = std::collections::HashMap::new();
-        let provider_box: Option<Box<dyn EmbeddingProvider>> = None;
+        #[allow(unused_mut)]
+        let mut cached_embeddings = std::collections::HashMap::new();
+        #[allow(unused_mut)]
+        let mut provider_box: Option<Box<dyn EmbeddingProvider>> = None;
         let mut neural_fallback_reason: Option<String> = None;
 
         if opts.use_neural {

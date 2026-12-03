@@ -41,6 +41,11 @@ jobs:
       - name: Cargo Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 
+      - name: Check & Test Optional ONNX Feature
+        run: |
+          cargo test -p skill-ranking --features onnx
+          cargo check -p router-cli --features onnx
+
       - name: Build Rust CLI Binary
         run: cargo build -p router-cli
 

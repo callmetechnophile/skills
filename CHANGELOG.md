@@ -2,6 +2,17 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.4.0] - 2026-12-03 (feat/v0.4-enterprise-local-models)
+
+### Added
+- **Reproducible 1k/10k/100k Benchmarks (`benchmarks/v0.4/`):** Added `v04_retrieval_benchmarks` and `v04_sqlite_benchmarks` measuring `MRR@10`, `Recall@10`, `nDCG@10`, `P50`/`P95`/`P99` latency, ingestion throughput, Peak RSS, and disk footprint (`benchmarks/v0.4/reports/v0.3-baseline.json` and `v0.4-sqlite-fts5.json`).
+- **SQLite Catalogue Storage (`skill-registry`, `skill-discovery`):** Added `CatalogueStore` & `IndexBuilder` traits and `SqliteCatalogueStore` (`rusqlite` `0.32` `bundled`, WAL mode, `5000ms` busy timeout, parameterized SQL, FTS5 `rowid`-indexed updates, versioned schema, corruption/schema-version checks, JSON import/export, sync checkpoints, and `skill_embeddings` table).
+- **Optional Local ONNX Embeddings (`skill-ranking`, `router-core`, `router-cli`):** Added `EmbeddingProvider`, `ModelManager` (explicit local install + SHA-256 verification), `WordPieceTokenizer` (`MAX_SEQ_LEN=256`, `MAX_INPUT_BYTES=16KB`), `OnnxEmbeddingProvider` behind `--features onnx` (`ort 2.0.0-rc.15` `load-dynamic` CPU), and `HybridRetrievalBackend` with deterministic BM25 fallback.
+- **Enterprise CLI Commands (`router-cli`):** Added `index`, `search`, `catalog-stats`, `model-info`, `model-verify`, `model-install`, and `sync-catalog --db`, plus 4-process concurrent SQLite WAL integration tests.
+
+### Deferred
+- **Optional `ratatui` TUI (`OPT-03` / `V0.4-AC-07`):** Documented deferral in `docs/release/v0.4/DECISIONS.md` (`ADR-004`).
+
 ## [0.3.3] - 2026-11-29 (feat/rust-core-v0.3)
 
 ### Added

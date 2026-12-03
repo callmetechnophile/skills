@@ -116,6 +116,25 @@ skill-router verify-skills
 skill-router check-updates
 ```
 
+### 3.7 Enterprise SQLite Catalogue & Local ONNX Models (V0.4)
+Index skills into SQLite (`catalog/skills.db`, WAL + FTS5) for bounded 100k+ search and optionally configure local CPU ONNX embeddings (`--features onnx`):
+```bash
+# Build/update SQLite FTS5 catalogue from local skills and JSON index
+skill-router index --rebuild
+
+# View SQLite catalogue and index statistics
+skill-router catalog-stats --json
+
+# Search SQLite FTS5 catalogue with bounded hybrid reranking (falls back to BM25 if ONNX is unavailable)
+skill-router search "postgres query optimization" --ngram --json
+skill-router search "postgres query optimization" --neural --no-network --json
+
+# Explicit local ONNX model management (never auto-downloads)
+skill-router model-info
+skill-router model-install --model-file ./model.onnx --vocab-file ./vocab.txt --sha256 <64-hex-sha256>
+skill-router model-verify
+```
+
 ---
 
 ## 4. Key Subsystems
@@ -167,5 +186,5 @@ npm run test:legacy-archive
 
 - **V0.1 (Legacy Prototype):** Initial proof-of-concept exploring keyword discovery and basic routing.
 - **V0.2 (Node.js Baseline — Retired/Archived):** Historical baseline archived under `tests/legacy-v0.2-reference/` for parity verification (`RUST-AC-19`). Tag: `v0.2.0`.
-- **V0.3 (Rust Core Engine — Active):** Production 13-crate Cargo workspace (`router-core`, `task-intelligence`, `issue-analyzer`, `skill-registry`, `skill-discovery`, `skill-ranking`, `skill-security`, `skill-activation`, `agent-orchestrator`, `runtime-adapters`, `skill-lifecycle`, `execution-engine`, `router-cli`) providing native CLI distribution (`0.3.0` workspace/CLI package line; `0.3.3` release patch), sub-1ms cold start, and sub-50ms 10k-skill BM25 search.
-- **V0.4 (Enterprise & Local Neural Models):** Local ONNX Runtime neural embeddings, SQLite catalogue indexing for 100k+ skills, and interactive terminal UI.
+- **V0.3 (Rust Core Engine):** Production 13-crate Cargo workspace (`router-core`, `task-intelligence`, `issue-analyzer`, `skill-registry`, `skill-discovery`, `skill-ranking`, `skill-security`, `skill-activation`, `agent-orchestrator`, `runtime-adapters`, `skill-lifecycle`, `execution-engine`, `router-cli`) providing native CLI distribution (`0.3.0` workspace/CLI package line; `0.3.3` release patch), sub-1ms cold start, and sub-50ms 10k-skill BM25 search.
+- **V0.4 (Enterprise & Local Neural Models — Active):** Adds `CatalogueStore` / `SqliteCatalogueStore` (`rusqlite` `bundled`, WAL, FTS5, 100k+ scale), `IndexBuilder`, `RetrievalBackend`, `EmbeddingProvider` + optional `--features onnx` (`ort` `load-dynamic` CPU inference for `all-MiniLM-L6-v2` with explicit SHA-256 verification and deterministic BM25 fallback), and reproducible 1k/10k/100k benchmarks in `benchmarks/v0.4/`. Optional `ratatui` TUI (`OPT-03`) remains deferred.
