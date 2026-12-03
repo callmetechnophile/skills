@@ -1,9 +1,9 @@
 {
   "criterion": "RUST-AC-16",
-  "generatedAt": "2026-11-29T17:19:47.659Z",
-  "commitSha": "69f2a57ed7eafd0ddd3c4ffaa52c2da6acf515e6",
+  "generatedAt": "2026-12-03T14:49:52.222Z",
+  "commitSha": "a33bb0739d0b24fe2fb9023134e612c03c6b2ff2",
   "nodeEngineRoot": "tests\\legacy-v0.2-reference",
-  "rustBinary": "target\\debug\\skill-router.exe",
+  "rustBinary": "target\\release\\skill-router.exe",
   "totalScenarios": 7,
   "passed": 7,
   "failed": 0,

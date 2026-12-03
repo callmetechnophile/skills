@@ -321,6 +321,11 @@ impl LocalRegistry {
 
     fn scan_dir(&self, dir: &Path) -> Vec<PathBuf> {
         let mut files = Vec::new();
+        let candidate = dir.join("SKILL.md");
+        if candidate.is_file() {
+            files.push(candidate);
+            return files;
+        }
         if let Ok(entries) = std::fs::read_dir(dir) {
             for entry in entries.flatten() {
                 let path = entry.path();

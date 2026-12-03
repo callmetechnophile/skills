@@ -440,9 +440,13 @@ pub struct SyncCatalogResult {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SkillsDirectoryIndex {
     pub source: String,
+    #[serde(alias = "fetchedAt", default)]
     pub fetched_at: Option<String>,
+    #[serde(default)]
     pub total: Option<usize>,
+    #[serde(alias = "nextOffset", default)]
     pub next_offset: usize,
+    #[serde(default)]
     pub complete: bool,
     #[serde(default)]
     pub skills: Vec<SkillMetadata>,
@@ -495,78 +499,112 @@ impl SkillsDirectoryRegistry {
         })
     }
 
-    pub fn load_index(&self) -> SkillsDirectoryIndex {
-        if let Ok(content) = std::fs::read_to_string(&self.index_path) {
-            if let Ok(idx) = serde_json::from_str::<SkillsDirectoryIndex>(&content) {
-                return idx;
-            }
+    pub fn load_index_checked(&self) -> Result<SkillsDirectoryIndex, RegistryError> {
+        if self.index_path.exists() {
+            let content = std::fs::read_to_string(&self.index_path).map_err(|e| {
+                RegistryError::Custom(format!(
+                    "Failed to read skillsdirectory index '{}': {}",
+                    self.index_path.display(),
+                    e
+                ))
+            })?;
+            return serde_json::from_str::<SkillsDirectoryIndex>(&content).map_err(|e| {
+                RegistryError::Custom(format!(
+                    "Failed to parse skillsdirectory index '{}': {}",
+                    self.index_path.display(),
+                    e
+                ))
+            });
         }
 
         // Fallback: load catalog/manifest.json if present
         let manifest_path = self.root_dir.join("catalog").join("manifest.json");
-        if let Ok(content) = std::fs::read_to_string(&manifest_path) {
-            if let Ok(val) = serde_json::from_str::<serde_json::Value>(&content) {
-                if let Some(items) = val.get("skills").and_then(|s| s.as_array()) {
-                    let mut skills = Vec::new();
-                    for item in items {
-                        let name = item
-                            .get("name")
-                            .and_then(|s| s.as_str())
-                            .unwrap_or("")
-                            .to_string();
-                        let path = item
-                            .get("path")
-                            .and_then(|s| s.as_str())
-                            .map(|s| s.to_string());
-                        let source = item
-                            .get("source")
-                            .and_then(|s| s.as_str())
-                            .map(|s| s.to_string());
-                        let license = item
-                            .get("license")
-                            .and_then(|s| s.as_str())
-                            .unwrap_or("UNSPECIFIED")
-                            .to_string();
-                        let sec = item
-                            .get("security_status")
-                            .and_then(|s| s.as_str())
-                            .unwrap_or("approved-local")
-                            .to_string();
+        if manifest_path.exists() {
+            let content = std::fs::read_to_string(&manifest_path).map_err(|e| {
+                RegistryError::Custom(format!(
+                    "Failed to read catalog manifest '{}': {}",
+                    manifest_path.display(),
+                    e
+                ))
+            })?;
+            let val = serde_json::from_str::<serde_json::Value>(&content).map_err(|e| {
+                RegistryError::Custom(format!(
+                    "Failed to parse catalog manifest '{}': {}",
+                    manifest_path.display(),
+                    e
+                ))
+            })?;
+            if let Some(items) = val.get("skills").and_then(|s| s.as_array()) {
+                let mut skills = Vec::new();
+                for item in items {
+                    let name = item
+                        .get("name")
+                        .and_then(|s| s.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    let path = item
+                        .get("path")
+                        .and_then(|s| s.as_str())
+                        .map(|s| s.to_string());
+                    let source = item
+                        .get("source")
+                        .and_then(|s| s.as_str())
+                        .map(|s| s.to_string());
+                    let license = item
+                        .get("license")
+                        .and_then(|s| s.as_str())
+                        .unwrap_or("UNSPECIFIED")
+                        .to_string();
+                    let sec = item
+                        .get("security_status")
+                        .and_then(|s| s.as_str())
+                        .unwrap_or("approved-local")
+                        .to_string();
 
-                        skills.push(SkillMetadata {
-                            id: name.clone(),
-                            name: name.clone(),
-                            slug: name.to_lowercase(),
-                            description: String::new(),
-                            path,
-                            source,
-                            license,
-                            security_status: sec,
-                            registry: "catalog-manifest".to_string(),
-                            ..Default::default()
-                        });
-                    }
-
-                    return SkillsDirectoryIndex {
-                        source: self.endpoint.clone(),
-                        fetched_at: None,
-                        total: Some(skills.len()),
-                        next_offset: 0,
-                        complete: false,
-                        skills,
-                    };
+                    skills.push(SkillMetadata {
+                        id: name.clone(),
+                        name: name.clone(),
+                        slug: name.to_lowercase(),
+                        description: String::new(),
+                        path,
+                        source,
+                        license,
+                        security_status: sec,
+                        registry: "catalog-manifest".to_string(),
+                        ..Default::default()
+                    });
                 }
+
+                return Ok(SkillsDirectoryIndex {
+                    source: self.endpoint.clone(),
+                    fetched_at: None,
+                    total: Some(skills.len()),
+                    next_offset: 0,
+                    complete: false,
+                    skills,
+                });
             }
         }
 
-        SkillsDirectoryIndex {
+        Ok(SkillsDirectoryIndex {
             source: self.endpoint.clone(),
             fetched_at: None,
             total: None,
             next_offset: 0,
             complete: false,
             skills: vec![],
-        }
+        })
+    }
+
+    pub fn load_index(&self) -> SkillsDirectoryIndex {
+        self.load_index_checked().unwrap_or(SkillsDirectoryIndex {
+            source: self.endpoint.clone(),
+            fetched_at: None,
+            total: None,
+            next_offset: 0,
+            complete: false,
+            skills: vec![],
+        })
     }
 
     pub async fn sync_catalog(
@@ -804,7 +842,7 @@ impl RegistryProvider for SkillsDirectoryRegistry {
         query: &str,
         _limit: usize,
     ) -> Result<Vec<SkillMetadata>, RegistryError> {
-        let index = self.load_index();
+        let index = self.load_index_checked()?;
         if query.trim().is_empty() {
             return Ok(index.skills);
         }
@@ -823,7 +861,7 @@ impl RegistryProvider for SkillsDirectoryRegistry {
     }
 
     async fn get_metadata(&self, id: &str) -> Result<Option<SkillMetadata>, RegistryError> {
-        let index = self.load_index();
+        let index = self.load_index_checked()?;
         Ok(index
             .skills
             .into_iter()
@@ -880,13 +918,29 @@ impl InstalledRegistry {
         }
     }
 
-    pub fn load_ledger(&self) -> Vec<InstalledLedgerEntry> {
-        if let Ok(content) = std::fs::read_to_string(&self.ledger_path) {
-            if let Ok(parsed) = serde_json::from_str::<InstalledLedgerFile>(&content) {
-                return parsed.installed;
-            }
+    pub fn load_ledger_checked(&self) -> Result<Vec<InstalledLedgerEntry>, RegistryError> {
+        if !self.ledger_path.exists() {
+            return Ok(vec![]);
         }
-        vec![]
+        let content = std::fs::read_to_string(&self.ledger_path).map_err(|e| {
+            RegistryError::Custom(format!(
+                "Failed to read installed ledger '{}': {}",
+                self.ledger_path.display(),
+                e
+            ))
+        })?;
+        let parsed = serde_json::from_str::<InstalledLedgerFile>(&content).map_err(|e| {
+            RegistryError::Custom(format!(
+                "Failed to parse installed ledger '{}': {}",
+                self.ledger_path.display(),
+                e
+            ))
+        })?;
+        Ok(parsed.installed)
+    }
+
+    pub fn load_ledger(&self) -> Vec<InstalledLedgerEntry> {
+        self.load_ledger_checked().unwrap_or_default()
     }
 
     pub fn get_ledger_entry(&self, id: &str) -> Option<InstalledLedgerEntry> {
@@ -907,7 +961,7 @@ impl RegistryProvider for InstalledRegistry {
         query: &str,
         _limit: usize,
     ) -> Result<Vec<SkillMetadata>, RegistryError> {
-        let list = self.load_ledger();
+        let list = self.load_ledger_checked()?;
         let q = query.to_lowercase().trim().to_string();
         let mut results = Vec::new();
 

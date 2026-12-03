@@ -218,19 +218,17 @@ fn main() {
     // ── Benchmark A: Cold-start initialization ─────────────────────────────────
     for _ in 0..COLD_START_WARMUP {
         let router = SkillRouter::new(&root, true);
-        let skills = router.local_registry.get_all_skills();
         let triage = router.sort("Fix authentication failures in Postgres", None);
-        black_box((skills.len(), triage.is_ok()));
+        black_box(triage.is_ok());
     }
 
     let mut cold_samples_ms = Vec::with_capacity(COLD_START_SAMPLES);
     for _ in 0..COLD_START_SAMPLES {
         let t0 = Instant::now();
         let router = SkillRouter::new(&root, true);
-        let skills = router.local_registry.get_all_skills();
         let triage = router.sort("Fix authentication failures in Postgres", None);
         let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
-        black_box((skills.len(), triage.is_ok()));
+        black_box(triage.is_ok());
         cold_samples_ms.push(elapsed_ms);
     }
     let cold_stats = compute_stats(cold_samples_ms);

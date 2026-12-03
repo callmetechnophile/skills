@@ -27,6 +27,8 @@ pub enum RouterError {
     Lifecycle(#[from] skill_lifecycle::LifecycleError),
     #[error("Orchestration error: {0}")]
     Orchestration(#[from] agent_orchestrator::OrchestrationError),
+    #[error("Registry error: {0}")]
+    Registry(#[from] skill_registry::RegistryError),
     #[error("Router error: {0}")]
     Custom(String),
 }
@@ -141,11 +143,7 @@ impl SkillRouter {
         let subagent_cap = adapter.check_subagent_support();
 
         let local_skills = self.local_registry.get_all_skills();
-        let installed_skills = self
-            .installed_registry
-            .search("", usize::MAX)
-            .await
-            .unwrap_or_default();
+        let installed_skills = self.installed_registry.search("", usize::MAX).await?;
 
         let mut activations = Vec::new();
         let mut failures = Vec::new();
@@ -166,9 +164,8 @@ impl SkillRouter {
             candidates.extend(installed_skills.clone());
 
             if !options.local_only {
-                if let Ok(remotes) = self.remote_registry.search(query, 10).await {
-                    candidates.extend(remotes);
-                }
+                let remotes = self.remote_registry.search(query, 10).await?;
+                candidates.extend(remotes);
             }
 
             let ranking = ranker.rank(
@@ -315,9 +312,7 @@ impl SkillRouter {
         }
 
         let dep_graph = DependencyGraph::new(&triage.work_packages);
-        let execution_plan = dep_graph
-            .create_execution_plan(&workflow, &subagent_cap)
-            .ok();
+        let execution_plan = Some(dep_graph.create_execution_plan(&workflow, &subagent_cap)?);
 
         let report = ActivationReport::new(
             &triage.outcome,
@@ -337,19 +332,22 @@ impl SkillRouter {
         })
     }
 
-    pub async fn find(&self, query: &str, agent: &str, limit: usize) -> Vec<RankedSkill> {
+    pub async fn find(
+        &self,
+        query: &str,
+        agent: &str,
+        limit: usize,
+    ) -> Result<Vec<RankedSkill>, RouterError> {
         let mut candidates = Vec::new();
         candidates.extend(self.local_registry.get_all_skills());
-        if let Ok(installed) = self.installed_registry.search("", usize::MAX).await {
-            candidates.extend(installed);
-        }
-        if let Ok(remotes) = self.remote_registry.search(query, limit).await {
-            candidates.extend(remotes);
-        }
+        let installed = self.installed_registry.search("", usize::MAX).await?;
+        candidates.extend(installed);
+        let remotes = self.remote_registry.search(query, limit).await?;
+        candidates.extend(remotes);
 
         let ranker = HybridRanker::new(agent);
         let result = ranker.rank(&candidates, query, Some(agent), false);
-        result.ranked.into_iter().take(limit).collect()
+        Ok(result.ranked.into_iter().take(limit).collect())
     }
 
     pub fn prepare_execution(
@@ -474,6 +472,47 @@ mod tests {
                 .contains("HASH_MISMATCH")),
             "Expected HASH_MISMATCH failure, got: {:?}",
             res.activation.failures
+        );
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[tokio::test]
+    async fn test_corrupted_registry_returns_error_instead_of_empty_results() {
+        let temp_dir = std::env::temp_dir().join(format!(
+            "router_core_corrupt_registry_{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(temp_dir.join("skills/core/sort-the-issue")).unwrap();
+        std::fs::write(
+            temp_dir.join("skills/core/sort-the-issue/SKILL.md"),
+            "---\nname: sort-the-issue\ndescription: Triage\n---\n# Sort",
+        )
+        .unwrap();
+        std::fs::write(temp_dir.join(".installed-skills.json"), "{not-valid-json").unwrap();
+
+        let router = SkillRouter::new(&temp_dir, true);
+        let find_res = router.find("auth", "antigravity", 5).await;
+        assert!(
+            matches!(find_res, Err(RouterError::Registry(_))),
+            "Expected RouterError::Registry for corrupted ledger, got: {:?}",
+            find_res
+        );
+
+        let route_res = router
+            .route(
+                "Fix auth login bug",
+                &RouteOptions {
+                    no_network: true,
+                    local_only: true,
+                    ..Default::default()
+                },
+            )
+            .await;
+        assert!(
+            matches!(route_res, Err(RouterError::Registry(_))),
+            "Expected RouterError::Registry on route() for corrupted ledger, got: {:?}",
+            route_res
         );
 
         let _ = std::fs::remove_dir_all(&temp_dir);
