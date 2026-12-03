@@ -1181,4 +1181,36 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&temp_dir);
     }
+
+    #[test]
+    fn test_sqlite_security_injection_traversal_and_trust_preservation() {
+        let mut store = SqliteCatalogueStore::open_in_memory().unwrap();
+
+        // Path traversal in ID or path rejected
+        let mut bad_id = sample_skill("../escape", "Bad", 1, &["rust"]);
+        assert!(matches!(
+            store.insert(&bad_id),
+            Err(CatalogStoreError::InvalidMetadata(_))
+        ));
+        bad_id.id = "safe-id".to_string();
+        bad_id.path = Some("../../etc/passwd".to_string());
+        assert!(matches!(
+            store.insert(&bad_id),
+            Err(CatalogStoreError::InvalidMetadata(_))
+        ));
+
+        // Preserve REJECTED / QUARANTINED trust status without auto-approving
+        let mut rejected = sample_skill("evil-skill", "Evil Skill", 9999, &["rust"]);
+        rejected.security_status = "REJECTED".to_string();
+        store.upsert(&rejected).unwrap();
+        let fetched = store.get_by_id("evil-skill").unwrap().unwrap();
+        assert_eq!(fetched.security_status, "REJECTED");
+
+        // SQL injection string in search/filter cannot drop tables
+        let sqli = store
+            .search("'; DROP TABLE skills; --", &CatalogFilter::default(), 10)
+            .unwrap();
+        assert!(sqli.len() <= 1);
+        assert_eq!(store.stats().unwrap().total_skills, 1);
+    }
 }

@@ -564,6 +564,42 @@ mod tests {
         assert!((good[1] - 0.8).abs() < 1e-5);
     }
 
+    #[test]
+    fn test_model_manifest_rejects_unsafe_metadata() {
+        let mut m = ModelManifest {
+            sha256: "a".repeat(64),
+            ..Default::default()
+        };
+        assert!(ModelManager::validate_manifest(&m).is_ok());
+
+        m.dims = 0;
+        assert!(matches!(
+            ModelManager::validate_manifest(&m),
+            Err(EmbeddingError::InvalidMetadata(_))
+        ));
+        m.dims = 384;
+
+        m.max_seq_len = MAX_SEQ_LEN + 1;
+        assert!(matches!(
+            ModelManager::validate_manifest(&m),
+            Err(EmbeddingError::InvalidMetadata(_))
+        ));
+        m.max_seq_len = MAX_SEQ_LEN;
+
+        m.model_file = "../evil.onnx".to_string();
+        assert!(matches!(
+            ModelManager::validate_manifest(&m),
+            Err(EmbeddingError::InvalidMetadata(_))
+        ));
+        m.model_file = "model.onnx".to_string();
+
+        m.sha256 = "not-hex".to_string();
+        assert!(matches!(
+            ModelManager::validate_manifest(&m),
+            Err(EmbeddingError::InvalidMetadata(_))
+        ));
+    }
+
     fn uuid_like() -> u128 {
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)

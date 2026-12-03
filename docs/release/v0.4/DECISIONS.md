@@ -20,3 +20,7 @@
   3. `intfloat/e5-small-v2` (384 dims, MIT, requires asymmetric `"query: "` / `"passage: "` prefixing).
   4. `nomic-ai/nomic-embed-text-v1.5` (768 dims, Apache-2.0, ~547 MB, too heavy for <20ms/50ms local CLI budgets).
 - **Acquisition & Security Policy:** No implicit network downloads. Models are installed explicitly via `model-install` (copying/verifying local artifacts or explicit URL with mandatory SHA-256 checksum verification against `model-manifest.json`).
+
+## ADR-004: Defer Optional TUI (`ratatui`, Milestone 6)
+- **Decision:** Defer the optional `ratatui` TUI (`V0.4-AC-07` / `OPT-03`) to post-V0.4.
+- **Rationale:** Core V0.4 storage (`SqliteCatalogueStore`), optional ONNX inference (`OnnxEmbeddingProvider`), bounded 100k hybrid search, and CLI integration (`index`, `search`, `catalog-stats`, `model-*`) are complete and verified. Deferring the TUI avoids adding `ratatui`/`crossterm` terminal-raw-mode dependencies and cross-platform PTY test overhead without compromising core V0.4 reliability.

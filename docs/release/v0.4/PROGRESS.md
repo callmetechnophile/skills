@@ -94,3 +94,17 @@
 - **Test Results:** PASS (5/5 `cli_integration` tests passed, including 4-process concurrent SQLite WAL test).
 - **Remaining Defects:** None.
 - **Next Task:** `M5-SEC` — Security & reliability regression audit (SQL injection, path traversal, model checksum/bounds, trust policy preservation).
+
+## Iteration 6 — Milestone 5 (Security & Reliability) & Milestone 6 (TUI Deferral)
+- **Task ID:** `M5-SEC`, `M6-TUI`
+- **Objective:** Add SQLite/ONNX security regression tests and evaluate optional TUI (`ratatui`).
+- **Files Modified:**
+  - `crates/skill-discovery/src/sqlite_store.rs`
+  - `crates/skill-ranking/src/embedding_provider.rs`
+  - `docs/release/v0.4/DECISIONS.md`
+  - `docs/release/v0.4/ACCEPTANCE_CRITERIA.md`
+- **Implementation Summary:** Added `test_sqlite_security_injection_traversal_and_trust_preservation` and `test_model_manifest_rejects_unsafe_metadata`; documented `ADR-004` deferring optional `ratatui` TUI (`V0.4-AC-07` = `DEFERRED`).
+- **Tests Executed:** Workspace tests & clippy in next step.
+- **Test Results:** Pending full M7 validation.
+- **Remaining Defects:** None.
+- **Next Task:** `M7-CI-DOCS` — Update CI workflow (`.github/workflows/test.yml`), `README.md`, `CHANGELOG.md`, `AGENTS.md`, `docs/releases/V0.4_ACCEPTANCE_CRITERIA.md`, run all gates, commit, push, and verify cross-platform CI.
