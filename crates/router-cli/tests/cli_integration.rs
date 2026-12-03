@@ -247,3 +247,201 @@ fn test_cli_list_verify_and_check_updates() {
 
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn test_cli_v04_index_search_stats_and_model_commands() {
+    let root = setup_temp_workspace("cli_v04_enterprise");
+    std::fs::create_dir_all(root.join("skills/core/auth-check")).unwrap();
+    std::fs::write(
+        root.join("skills/core/auth-check/SKILL.md"),
+        "---\nname: auth-check\ndescription: Auth security verification\n---\n# Auth",
+    )
+    .unwrap();
+    let db_path = root.join("catalog").join("skills.db");
+    let export_path = root.join("catalog").join("exported.json");
+
+    // 1. index
+    let out_idx = Command::new(bin())
+        .args([
+            "--root",
+            root.to_str().unwrap(),
+            "--json",
+            "index",
+            "--db",
+            db_path.to_str().unwrap(),
+            "--export-json",
+            export_path.to_str().unwrap(),
+            "--rebuild",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out_idx.status.success(),
+        "index failed: {}",
+        String::from_utf8_lossy(&out_idx.stderr)
+    );
+    let idx_val: serde_json::Value = serde_json::from_slice(&out_idx.stdout).unwrap();
+    assert!(idx_val["total_skills"].as_u64().unwrap() >= 2);
+    assert!(export_path.is_file());
+
+    // 2. catalog-stats
+    let out_stats = Command::new(bin())
+        .args([
+            "--root",
+            root.to_str().unwrap(),
+            "--json",
+            "catalog-stats",
+            "--db",
+            db_path.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(out_stats.status.success());
+    let stats_val: serde_json::Value = serde_json::from_slice(&out_stats.stdout).unwrap();
+    assert_eq!(stats_val["schema_version"], 1);
+
+    // 3. search --no-network --neural (graceful fallback to BM25)
+    let out_search = Command::new(bin())
+        .args([
+            "--root",
+            root.to_str().unwrap(),
+            "--json",
+            "--no-network",
+            "search",
+            "auth",
+            "--db",
+            db_path.to_str().unwrap(),
+            "--neural",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out_search.status.success(),
+        "search failed: {}",
+        String::from_utf8_lossy(&out_search.stderr)
+    );
+    let search_val: serde_json::Value = serde_json::from_slice(&out_search.stdout).unwrap();
+    assert_eq!(search_val["fallback_used"], true);
+    assert!(!search_val["results"].as_array().unwrap().is_empty());
+
+    // 4. model-info (before install)
+    let model_dir = root.join("models").join("minilm");
+    let out_info = Command::new(bin())
+        .args([
+            "--root",
+            root.to_str().unwrap(),
+            "--json",
+            "model-info",
+            "--model-path",
+            model_dir.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(out_info.status.success());
+    let info_val: serde_json::Value = serde_json::from_slice(&out_info.stdout).unwrap();
+    assert_eq!(info_val["installed_and_verified"], false);
+
+    // 5. model-install + model-verify + tamper detection
+    let src_dir = root.join("model_src");
+    std::fs::create_dir_all(&src_dir).unwrap();
+    let src_model = src_dir.join("model.onnx");
+    let src_vocab = src_dir.join("vocab.txt");
+    let model_bytes = b"synthetic-onnx-payload-for-cli-test";
+    std::fs::write(&src_model, model_bytes).unwrap();
+    std::fs::write(&src_vocab, "[PAD]\n[UNK]\n[CLS]\n[SEP]\nauth\n").unwrap();
+
+    // Precomputed SHA-256 of b"synthetic-onnx-payload-for-cli-test"
+    let expected_sha = skill_registry::compute_bytes_sha256(model_bytes);
+    let out_inst = Command::new(bin())
+        .args([
+            "--root",
+            root.to_str().unwrap(),
+            "--json",
+            "model-install",
+            "--model-file",
+            src_model.to_str().unwrap(),
+            "--vocab-file",
+            src_vocab.to_str().unwrap(),
+            "--sha256",
+            &expected_sha,
+            "--model-path",
+            model_dir.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out_inst.status.success(),
+        "model-install failed: {}",
+        String::from_utf8_lossy(&out_inst.stderr)
+    );
+
+    let out_ver = Command::new(bin())
+        .args([
+            "--root",
+            root.to_str().unwrap(),
+            "--json",
+            "model-verify",
+            "--model-path",
+            model_dir.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(out_ver.status.success());
+
+    // Tamper installed model -> model-verify must fail non-zero
+    std::fs::write(model_dir.join("model.onnx"), b"tampered").unwrap();
+    let out_ver_bad = Command::new(bin())
+        .args([
+            "--root",
+            root.to_str().unwrap(),
+            "--json",
+            "model-verify",
+            "--model-path",
+            model_dir.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(!out_ver_bad.status.success());
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn test_cli_v04_sqlite_multiprocess_concurrency() {
+    let root = setup_temp_workspace("cli_v04_multiproc");
+    let db_path = root.join("catalog").join("skills.db");
+
+    // Initialize DB once
+    let init = Command::new(bin())
+        .args([
+            "--root",
+            root.to_str().unwrap(),
+            "--json",
+            "index",
+            "--db",
+            db_path.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(init.status.success());
+
+    // Spawn 4 concurrent child processes (2 writers via `index`, 2 readers via `search`)
+    let mut children = Vec::new();
+    for i in 0..4 {
+        let mut cmd = Command::new(bin());
+        cmd.args(["--root", root.to_str().unwrap(), "--json"]);
+        if i % 2 == 0 {
+            cmd.args(["index", "--db", db_path.to_str().unwrap()]);
+        } else {
+            cmd.args(["search", "auth", "--db", db_path.to_str().unwrap()]);
+        }
+        children.push(cmd.spawn().unwrap());
+    }
+
+    for mut child in children {
+        let status = child.wait().unwrap();
+        assert!(status.success(), "Concurrent child process failed");
+    }
+
+    let _ = std::fs::remove_dir_all(&root);
+}

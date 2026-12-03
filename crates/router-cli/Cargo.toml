@@ -5,6 +5,10 @@ edition.workspace = true
 authors.workspace = true
 license.workspace = true
 
+[features]
+default = []
+onnx = ["router-core/onnx", "skill-ranking/onnx"]
+
 [[bin]]
 name = "skill-router"
 path = "src/main.rs"

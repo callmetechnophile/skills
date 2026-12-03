@@ -81,3 +81,16 @@
 - **Test Results:** PASS (100k SQLite ingest `16.36s` (`6114 rec/s`), DB `77.18MB`, FTS5+hybrid search `P50=6.19ms` / `P95=284.94ms`, `MRR@10=1.000`).
 - **Remaining Defects:** None.
 - **Next Task:** `M4-CLI` — Extend `skill-router` CLI (`index`, `search`, `catalog-stats`, `model-info`, `model-verify`, `model-install`) with integration & multi-process tests.
+
+## Iteration 5 — Milestone 4 (CLI Integration & Multi-Process Concurrency)
+- **Task ID:** `M4-CLI`
+- **Objective:** Extend `skill-router` with `index`, `search`, `catalog-stats`, `model-info`, `model-verify`, `model-install`, and `sync-catalog --db`, plus integration and multi-process WAL tests.
+- **Files Modified:**
+  - `crates/router-cli/Cargo.toml`
+  - `crates/router-cli/src/main.rs`
+  - `crates/router-cli/tests/cli_integration.rs`
+- **Implementation Summary:** Wired all V0.4 SQLite and ONNX model commands into `router-cli` with `--json`, `--no-network`, `--db`, `--model-path`, and non-zero error exit codes.
+- **Tests Executed:** `cargo +stable-x86_64-pc-windows-gnu test -p router-cli`
+- **Test Results:** PASS (5/5 `cli_integration` tests passed, including 4-process concurrent SQLite WAL test).
+- **Remaining Defects:** None.
+- **Next Task:** `M5-SEC` — Security & reliability regression audit (SQL injection, path traversal, model checksum/bounds, trust policy preservation).

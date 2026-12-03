@@ -1,8 +1,12 @@
 use clap::{Parser, Subcommand};
-use router_core::{RouteOptions, SkillRouter};
+use router_core::{EnterpriseSearchOptions, RouteOptions, SkillRouter};
 use serde::Serialize;
 use skill_discovery::DirectoryResolver;
 use skill_lifecycle::{InstallOptions, InstalledTracker};
+use skill_ranking::{
+    ModelManager, ModelManifest, DEFAULT_EMBEDDING_DIMS, DEFAULT_MODEL_ID, MAX_SEQ_LEN,
+};
+use skill_registry::{CatalogFilter, CatalogueStore, IndexBuilder};
 use std::path::PathBuf;
 use std::process;
 
@@ -81,6 +85,69 @@ enum Commands {
         limit: usize,
         #[arg(long)]
         reset: bool,
+        /// Also persist synced skills into SQLite catalogue DB
+        #[arg(long)]
+        db: Option<PathBuf>,
+    },
+    /// Index local and JSON skills into SQLite FTS5 catalogue
+    Index {
+        #[arg(long)]
+        db: Option<PathBuf>,
+        #[arg(long)]
+        import_json: Option<PathBuf>,
+        #[arg(long)]
+        export_json: Option<PathBuf>,
+        #[arg(long)]
+        rebuild: bool,
+    },
+    /// Search SQLite FTS5 catalogue with bounded hybrid/neural reranking
+    Search {
+        #[arg(required = true)]
+        query: Vec<String>,
+        #[arg(long)]
+        db: Option<PathBuf>,
+        #[arg(long, default_value = "antigravity")]
+        agent: String,
+        #[arg(long, default_value_t = 10)]
+        limit: usize,
+        #[arg(long)]
+        neural: bool,
+        #[arg(long)]
+        no_neural: bool,
+        #[arg(long)]
+        ngram: bool,
+        #[arg(long)]
+        model_path: Option<PathBuf>,
+    },
+    /// Show SQLite catalogue and index statistics
+    CatalogStats {
+        #[arg(long)]
+        db: Option<PathBuf>,
+    },
+    /// Show local ONNX embedding model configuration and installation status
+    ModelInfo {
+        #[arg(long)]
+        model_path: Option<PathBuf>,
+    },
+    /// Verify local ONNX model manifest and SHA-256 checksum
+    ModelVerify {
+        #[arg(long)]
+        model_path: Option<PathBuf>,
+    },
+    /// Install a local ONNX model and vocab explicitly after SHA-256 verification
+    ModelInstall {
+        #[arg(long)]
+        model_file: PathBuf,
+        #[arg(long)]
+        vocab_file: PathBuf,
+        #[arg(long)]
+        sha256: String,
+        #[arg(long, default_value = DEFAULT_MODEL_ID)]
+        model_id: String,
+        #[arg(long, default_value_t = DEFAULT_EMBEDDING_DIMS)]
+        dims: usize,
+        #[arg(long)]
+        model_path: Option<PathBuf>,
     },
     /// Install skill from upstream repository (dry-run by default unless --execute is passed)
     #[command(alias = "install:skill")]
@@ -271,9 +338,20 @@ async fn main() {
                 Err(e) => Err(e.to_string()),
             }
         }
-        Some(Commands::SyncCatalog { limit, reset }) => {
+        Some(Commands::SyncCatalog { limit, reset, db }) => {
             match router.remote_registry.sync_catalog(limit, reset).await {
                 Ok(result) => {
+                    if let Some(db_path) = db {
+                        let mut store = router
+                            .open_sqlite_store(Some(&db_path))
+                            .map_err(|e| format!("Failed to open SQLite store: {}", e));
+                        if let Ok(ref mut st) = store {
+                            let idx = router.remote_registry.load_index_checked();
+                            if let Ok(loaded) = idx {
+                                let _ = st.upsert_batch(&loaded.skills);
+                            }
+                        }
+                    }
                     if cli.json {
                         print_json(&result)
                     } else {
@@ -480,6 +558,232 @@ async fn main() {
                 Err(e) => Err(format!("Error checking updates: {}", e)),
             }
         }
+        Some(Commands::Index {
+            db,
+            import_json,
+            export_json,
+            rebuild,
+        }) => (|| -> Result<(), String> {
+            let mut store = router
+                .open_sqlite_store(db.as_deref())
+                .map_err(|e| e.to_string())?;
+            let local_skills = router.local_registry.get_all_skills();
+            let local_count = store
+                .upsert_batch(&local_skills)
+                .map_err(|e| e.to_string())?;
+            let mut imported_count = 0usize;
+            let json_src = import_json
+                .unwrap_or_else(|| cli.root.join("catalog").join("skillsdirectory-index.json"));
+            if json_src.is_file() {
+                imported_count = store
+                    .import_json_index(&json_src)
+                    .map_err(|e| e.to_string())?;
+            }
+            let rebuilt_count = if rebuild {
+                store.rebuild_corrupted_index().map_err(|e| e.to_string())?
+            } else {
+                0
+            };
+            let exported_count = if let Some(exp_path) = export_json {
+                store
+                    .export_json_index(&exp_path, "local-sqlite-export")
+                    .map_err(|e| e.to_string())?
+            } else {
+                0
+            };
+            let stats = store.stats().map_err(|e| e.to_string())?;
+            #[derive(Serialize)]
+            struct IndexSummary {
+                local_indexed: usize,
+                json_imported: usize,
+                rebuilt_docs: usize,
+                exported_docs: usize,
+                total_skills: usize,
+                db_size_bytes: u64,
+            }
+            let summary = IndexSummary {
+                local_indexed: local_count,
+                json_imported: imported_count,
+                rebuilt_docs: rebuilt_count,
+                exported_docs: exported_count,
+                total_skills: stats.total_skills,
+                db_size_bytes: stats.db_size_bytes,
+            };
+            if cli.json {
+                print_json(&summary)
+            } else {
+                println!(
+                    "Indexed {} local + {} JSON skills (Total in SQLite: {}, DB size: {} bytes)",
+                    summary.local_indexed,
+                    summary.json_imported,
+                    summary.total_skills,
+                    summary.db_size_bytes
+                );
+                Ok(())
+            }
+        })(),
+        Some(Commands::Search {
+            query,
+            db,
+            agent,
+            limit,
+            neural,
+            no_neural,
+            ngram,
+            model_path,
+        }) => (|| -> Result<(), String> {
+            let q_str = query.join(" ");
+            let opts = EnterpriseSearchOptions {
+                db_path: db,
+                model_dir: model_path,
+                agent,
+                limit,
+                candidate_limit: 200,
+                use_neural: neural && !no_neural,
+                use_ngram: ngram,
+                neural_weight: 0.35,
+                filter: CatalogFilter::default(),
+            };
+            let res = router
+                .search_catalogue(&q_str, &opts)
+                .map_err(|e| e.to_string())?;
+            if cli.json {
+                print_json(&res)
+            } else {
+                println!(
+                    "=== SQLite Catalogue Search '{}' (mode: {}, candidates: {}) ===",
+                    res.query, res.mode_used, res.candidates_evaluated
+                );
+                if let Some(reason) = &res.fallback_reason {
+                    println!("Fallback notice: {}", reason);
+                }
+                for r in &res.results {
+                    println!(
+                        "- {} (Score: {:.4}, Trust: {})",
+                        r.skill.name, r.relevance_score, r.skill.security_status
+                    );
+                }
+                Ok(())
+            }
+        })(),
+        Some(Commands::CatalogStats { db }) => (|| -> Result<(), String> {
+            let store = router
+                .open_sqlite_store(db.as_deref())
+                .map_err(|e| e.to_string())?;
+            let stats = store.stats().map_err(|e| e.to_string())?;
+            if cli.json {
+                print_json(&stats)
+            } else {
+                println!("=== SQLite Catalogue Stats ===");
+                println!("Schema Version: {}", stats.schema_version);
+                println!("Total Skills:   {}", stats.total_skills);
+                println!("Repositories:   {}", stats.total_repositories);
+                println!("Distinct Tags:  {}", stats.total_tags);
+                println!(
+                    "FTS5 Indexed:   {} ({})",
+                    stats.fts_indexed_skills, stats.index_status
+                );
+                println!("Embedded:       {}", stats.embedded_skills);
+                println!("DB Size Bytes:  {}", stats.db_size_bytes);
+                Ok(())
+            }
+        })(),
+        Some(Commands::ModelInfo { model_path }) => {
+            let dir = model_path.unwrap_or_else(|| ModelManager::default_model_dir(&cli.root));
+            let verify_res = ModelManager::verify_model(&dir);
+            #[derive(Serialize)]
+            struct ModelInfoOut {
+                onnx_feature_enabled: bool,
+                default_model_id: String,
+                default_dims: usize,
+                model_dir: String,
+                installed_and_verified: bool,
+                manifest: Option<ModelManifest>,
+                error: Option<String>,
+            }
+            let out = match verify_res {
+                Ok(m) => ModelInfoOut {
+                    onnx_feature_enabled: cfg!(feature = "onnx"),
+                    default_model_id: DEFAULT_MODEL_ID.to_string(),
+                    default_dims: DEFAULT_EMBEDDING_DIMS,
+                    model_dir: dir.display().to_string(),
+                    installed_and_verified: true,
+                    manifest: Some(m),
+                    error: None,
+                },
+                Err(e) => ModelInfoOut {
+                    onnx_feature_enabled: cfg!(feature = "onnx"),
+                    default_model_id: DEFAULT_MODEL_ID.to_string(),
+                    default_dims: DEFAULT_EMBEDDING_DIMS,
+                    model_dir: dir.display().to_string(),
+                    installed_and_verified: false,
+                    manifest: None,
+                    error: Some(e.to_string()),
+                },
+            };
+            if cli.json {
+                print_json(&out)
+            } else {
+                println!("ONNX Feature Compiled: {}", out.onnx_feature_enabled);
+                println!(
+                    "Default Model:         {} ({} dims)",
+                    out.default_model_id, out.default_dims
+                );
+                println!("Model Directory:       {}", out.model_dir);
+                println!("Installed & Verified:  {}", out.installed_and_verified);
+                if let Some(err) = out.error {
+                    println!("Status Detail:         {}", err);
+                }
+                Ok(())
+            }
+        }
+        Some(Commands::ModelVerify { model_path }) => (|| -> Result<(), String> {
+            let dir = model_path.unwrap_or_else(|| ModelManager::default_model_dir(&cli.root));
+            let manifest = ModelManager::verify_model(&dir).map_err(|e| e.to_string())?;
+            if cli.json {
+                print_json(&manifest)
+            } else {
+                println!(
+                    "Verified model '{}' (dims: {}, sha256: {})",
+                    manifest.model_id, manifest.dims, manifest.sha256
+                );
+                Ok(())
+            }
+        })(),
+        Some(Commands::ModelInstall {
+            model_file,
+            vocab_file,
+            sha256,
+            model_id,
+            dims,
+            model_path,
+        }) => (|| -> Result<(), String> {
+            let dir = model_path.unwrap_or_else(|| ModelManager::default_model_dir(&cli.root));
+            let manifest = ModelManifest {
+                model_id,
+                revision: "local".to_string(),
+                license: "Apache-2.0".to_string(),
+                sha256,
+                dims,
+                max_seq_len: MAX_SEQ_LEN,
+                tokenizer_type: "wordpiece".to_string(),
+                model_file: "model.onnx".to_string(),
+                vocab_file: "vocab.txt".to_string(),
+            };
+            let installed =
+                ModelManager::install_from_local(&model_file, &vocab_file, &manifest, &dir)
+                    .map_err(|e| e.to_string())?;
+            if cli.json {
+                print_json(&installed)
+            } else {
+                println!(
+                    "Installed verified model '{}' to {}",
+                    installed.model_id,
+                    dir.display()
+                );
+                Ok(())
+            }
+        })(),
         None => {
             if cli.task_words.is_empty() {
                 eprintln!(
