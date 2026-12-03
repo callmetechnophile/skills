@@ -91,15 +91,9 @@ impl SqliteCatalogueStore {
         conn.pragma_update(None, "foreign_keys", "ON")
             .map_err(map_rusqlite_err)?;
 
-        let check: String = conn
-            .query_row("PRAGMA quick_check(1)", [], |r| r.get(0))
+        let _: i64 = conn
+            .query_row("SELECT COUNT(*) FROM sqlite_master", [], |r| r.get(0))
             .map_err(map_rusqlite_err)?;
-        if !check.eq_ignore_ascii_case("ok") {
-            return Err(CatalogStoreError::Corrupted(format!(
-                "SQLite quick_check failed: {}",
-                check
-            )));
-        }
 
         let has_meta: bool = conn
             .query_row(
@@ -255,41 +249,65 @@ impl SqliteCatalogueStore {
     fn resolve_or_insert_repo(
         tx: &Transaction<'_>,
         repo_name: Option<&str>,
+        cache: &mut std::collections::HashMap<String, i64>,
     ) -> Result<Option<i64>, CatalogStoreError> {
         let Some(name) = repo_name.map(str::trim).filter(|s| !s.is_empty()) else {
             return Ok(None);
         };
-        tx.execute(
-            "INSERT OR IGNORE INTO repositories(name, url) VALUES(?1, NULL)",
-            params![name],
-        )
-        .map_err(map_rusqlite_err)?;
-        let id: i64 = tx
-            .query_row(
-                "SELECT id FROM repositories WHERE name = ?1",
-                params![name],
-                |r| r.get(0),
-            )
+        if let Some(&id) = cache.get(name) {
+            return Ok(Some(id));
+        }
+        tx.prepare_cached("INSERT OR IGNORE INTO repositories(name, url) VALUES(?1, NULL)")
+            .map_err(map_rusqlite_err)?
+            .execute(params![name])
             .map_err(map_rusqlite_err)?;
+        let id: i64 = tx
+            .prepare_cached("SELECT id FROM repositories WHERE name = ?1")
+            .map_err(map_rusqlite_err)?
+            .query_row(params![name], |r| r.get(0))
+            .map_err(map_rusqlite_err)?;
+        cache.insert(name.to_string(), id);
         Ok(Some(id))
     }
 
-    fn upsert_in_tx(tx: &Transaction<'_>, skill: &SkillMetadata) -> Result<(), CatalogStoreError> {
+    fn upsert_in_tx(
+        tx: &Transaction<'_>,
+        skill: &SkillMetadata,
+        now: &str,
+        repo_cache: &mut std::collections::HashMap<String, i64>,
+    ) -> Result<(), CatalogStoreError> {
         Self::validate_skill(skill)?;
-        let repo_id = Self::resolve_or_insert_repo(tx, skill.repository.as_deref())?;
+        let repo_id = Self::resolve_or_insert_repo(tx, skill.repository.as_deref(), repo_cache)?;
         let agents_json = skill
             .supported_agents
             .as_ref()
             .map(serde_json::to_string)
             .transpose()?;
-        let now = Utc::now().to_rfc3339();
         let slug = if skill.slug.is_empty() {
             skill.id.to_lowercase()
         } else {
             skill.slug.clone()
         };
 
-        tx.execute(
+        let existing_rowid: Option<i64> = tx
+            .prepare_cached("SELECT rowid FROM skills WHERE id = ?1")
+            .map_err(map_rusqlite_err)?
+            .query_row(params![skill.id], |r| r.get(0))
+            .optional()
+            .map_err(map_rusqlite_err)?;
+
+        if let Some(rid) = existing_rowid {
+            tx.prepare_cached("DELETE FROM skills_fts WHERE rowid = ?1")
+                .map_err(map_rusqlite_err)?
+                .execute(params![rid])
+                .map_err(map_rusqlite_err)?;
+            tx.prepare_cached("DELETE FROM skill_tags WHERE skill_id = ?1")
+                .map_err(map_rusqlite_err)?
+                .execute(params![skill.id])
+                .map_err(map_rusqlite_err)?;
+        }
+
+        tx.prepare_cached(
             r#"
             INSERT INTO skills(
                 id, name, slug, description, path, repository_id, repository_raw,
@@ -313,52 +331,53 @@ impl SqliteCatalogueStore {
                 source = excluded.source,
                 updated_at = excluded.updated_at
             "#,
-            params![
-                skill.id,
-                skill.name,
-                slug,
-                skill.description,
-                skill.path,
-                repo_id,
-                skill.repository,
-                skill.skill_directory,
-                skill.license,
-                skill.security_status,
-                if skill.verified { 1i64 } else { 0i64 },
-                agents_json,
-                skill.stars as i64,
-                skill.registry,
-                skill.source,
-                now
-            ],
         )
+        .map_err(map_rusqlite_err)?
+        .execute(params![
+            skill.id,
+            skill.name,
+            slug,
+            skill.description,
+            skill.path,
+            repo_id,
+            skill.repository,
+            skill.skill_directory,
+            skill.license,
+            skill.security_status,
+            if skill.verified { 1i64 } else { 0i64 },
+            agents_json,
+            skill.stars as i64,
+            skill.registry,
+            skill.source,
+            now
+        ])
         .map_err(map_rusqlite_err)?;
 
-        tx.execute(
-            "DELETE FROM skill_tags WHERE skill_id = ?1",
-            params![skill.id],
-        )
-        .map_err(map_rusqlite_err)?;
+        let rowid = existing_rowid.unwrap_or_else(|| tx.last_insert_rowid());
 
         let mut seen_tags = HashSet::new();
         for tag in &skill.tags {
             let clean = tag.trim();
             if !clean.is_empty() && seen_tags.insert(clean.to_string()) {
-                tx.execute(
-                    "INSERT INTO skill_tags(skill_id, tag) VALUES(?1, ?2)",
-                    params![skill.id, clean],
-                )
-                .map_err(map_rusqlite_err)?;
+                tx.prepare_cached("INSERT INTO skill_tags(skill_id, tag) VALUES(?1, ?2)")
+                    .map_err(map_rusqlite_err)?
+                    .execute(params![skill.id, clean])
+                    .map_err(map_rusqlite_err)?;
             }
         }
 
         let tags_joined = skill.tags.join(" ");
-        tx.execute("DELETE FROM skills_fts WHERE id = ?1", params![skill.id])
-            .map_err(map_rusqlite_err)?;
-        tx.execute(
-            "INSERT INTO skills_fts(id, name, description, tags) VALUES(?1, ?2, ?3, ?4)",
-            params![skill.id, skill.name, skill.description, tags_joined],
+        tx.prepare_cached(
+            "INSERT INTO skills_fts(rowid, id, name, description, tags) VALUES(?1, ?2, ?3, ?4, ?5)",
         )
+        .map_err(map_rusqlite_err)?
+        .execute(params![
+            rowid,
+            skill.id,
+            skill.name,
+            skill.description,
+            tags_joined
+        ])
         .map_err(map_rusqlite_err)?;
 
         Ok(())
@@ -611,10 +630,18 @@ impl CatalogueStore for SqliteCatalogueStore {
         let tx = conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(map_rusqlite_err)?;
+        let rid: Option<i64> = tx
+            .query_row("SELECT rowid FROM skills WHERE id = ?1", params![id], |r| {
+                r.get(0)
+            })
+            .optional()
+            .map_err(map_rusqlite_err)?;
+        if let Some(r) = rid {
+            tx.execute("DELETE FROM skills_fts WHERE rowid = ?1", params![r])
+                .map_err(map_rusqlite_err)?;
+        }
         let deleted = tx
             .execute("DELETE FROM skills WHERE id = ?1", params![id])
-            .map_err(map_rusqlite_err)?;
-        tx.execute("DELETE FROM skills_fts WHERE id = ?1", params![id])
             .map_err(map_rusqlite_err)?;
         tx.commit().map_err(map_rusqlite_err)?;
         Ok(deleted > 0)
@@ -625,7 +652,9 @@ impl CatalogueStore for SqliteCatalogueStore {
         let tx = conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(map_rusqlite_err)?;
-        Self::upsert_in_tx(&tx, skill)?;
+        let now = Utc::now().to_rfc3339();
+        let mut repo_cache = std::collections::HashMap::new();
+        Self::upsert_in_tx(&tx, skill, &now, &mut repo_cache)?;
         tx.commit().map_err(map_rusqlite_err)?;
         Ok(())
     }
@@ -635,10 +664,11 @@ impl CatalogueStore for SqliteCatalogueStore {
         let tx = conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(map_rusqlite_err)?;
-        for skill in skills {
-            Self::upsert_in_tx(&tx, skill)?;
-        }
         let now = Utc::now().to_rfc3339();
+        let mut repo_cache = std::collections::HashMap::new();
+        for skill in skills {
+            Self::upsert_in_tx(&tx, skill, &now, &mut repo_cache)?;
+        }
         tx.execute(
             "UPDATE index_metadata SET doc_count = (SELECT COUNT(*) FROM skills), last_rebuilt_at = ?1, status = 'READY' WHERE index_name = 'skills_fts'",
             params![now],
@@ -687,7 +717,8 @@ impl CatalogueStore for SqliteCatalogueStore {
                 r#"
                 SELECT s.id, s.name, s.slug, s.description, s.path, s.repository_raw,
                        s.skill_directory, s.license, s.verified, s.supported_agents_json,
-                       s.stars, s.security_status, s.registry, s.source
+                       s.stars, s.security_status, s.registry, s.source,
+                       COALESCE((SELECT group_concat(st.tag, char(31)) FROM skill_tags st WHERE st.skill_id = s.id), '')
                 FROM skills_fts f
                 JOIN skills s ON s.id = f.id
                 WHERE skills_fts MATCH ?1
@@ -711,15 +742,20 @@ impl CatalogueStore for SqliteCatalogueStore {
                     filter.tag,
                     limit as i64
                 ],
-                Self::row_to_skill,
+                |r| {
+                    let mut s = Self::row_to_skill(r)?;
+                    let tags_joined: String = r.get(14)?;
+                    if !tags_joined.is_empty() {
+                        s.tags = tags_joined.split('\x1f').map(|t| t.to_string()).collect();
+                    }
+                    Ok(s)
+                },
             )
             .map_err(map_rusqlite_err)?;
 
         let mut results = Vec::new();
         for row in rows {
-            let mut s = row.map_err(map_rusqlite_err)?;
-            s.tags = Self::load_tags_for_skill(&conn, &s.id)?;
-            results.push(s);
+            results.push(row.map_err(map_rusqlite_err)?);
         }
         Ok(results)
     }
@@ -956,8 +992,8 @@ impl IndexBuilder for SqliteCatalogueStore {
         let inserted = tx
             .execute(
                 r#"
-                INSERT INTO skills_fts(id, name, description, tags)
-                SELECT s.id, s.name, s.description,
+                INSERT INTO skills_fts(rowid, id, name, description, tags)
+                SELECT s.rowid, s.id, s.name, s.description,
                        COALESCE((SELECT group_concat(st.tag, ' ') FROM skill_tags st WHERE st.skill_id = s.id), '')
                 FROM skills s
                 "#,

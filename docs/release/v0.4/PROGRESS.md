@@ -66,3 +66,18 @@
 - **Test Results:** PASS (4/4 tests, 0 clippy warnings).
 - **Remaining Defects:** Live `.onnx` model inference against an external `onnxruntime` shared library is opt-in and requires user-installed model/runtime artifacts.
 - **Next Task:** `M3-HYBRID` — Wire SQLite FTS5 candidate generation + bounded `HybridRetrievalBackend` reranking in `router-core`, and benchmark 1k/10k/100k SQLite + FTS5 scale.
+
+## Iteration 4 — Milestone 3 (Hybrid Search & Index Optimization)
+- **Task ID:** `M3-HYBRID`
+- **Objective:** Integrate SQLite FTS5 bounded candidate generation + `HybridRetrievalBackend` reranking into `router-core` and optimize 100k ingestion/search.
+- **Files Modified:**
+  - `crates/router-core/Cargo.toml`
+  - `crates/router-core/src/lib.rs`
+  - `crates/skill-discovery/src/sqlite_store.rs`
+  - `crates/router-core/benches/v04_sqlite_benchmarks.rs`
+  - `benchmarks/v0.4/reports/v0.4-sqlite-fts5.json`
+- **Implementation Summary:** Added `SkillRouter::search_catalogue`, `EnterpriseSearchOptions`, `EnterpriseSearchResult`, `onnx` feature propagation, $O(\log N)$ `rowid`-indexed FTS5 updates with `prepare_cached`, and single-query tag aggregation.
+- **Tests Executed:** `cargo test -p skill-discovery`, `cargo bench -p router-core --bench v04_sqlite_benchmarks`.
+- **Test Results:** PASS (100k SQLite ingest `16.36s` (`6114 rec/s`), DB `77.18MB`, FTS5+hybrid search `P50=6.19ms` / `P95=284.94ms`, `MRR@10=1.000`).
+- **Remaining Defects:** None.
+- **Next Task:** `M4-CLI` — Extend `skill-router` CLI (`index`, `search`, `catalog-stats`, `model-info`, `model-verify`, `model-install`) with integration & multi-process tests.

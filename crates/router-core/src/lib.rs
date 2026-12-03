@@ -3,10 +3,15 @@ use issue_analyzer::{IssueAnalysis, IssueSorter};
 use runtime_adapters::get_runtime_adapter;
 use serde::{Deserialize, Serialize};
 use skill_activation::{ActivationEngine, ActivationReport, SkillActivationRecord};
-use skill_discovery::{DirectoryResolver, InstalledRegistry, SkillsDirectoryRegistry};
+use skill_discovery::{
+    DirectoryResolver, InstalledRegistry, SkillsDirectoryRegistry, SqliteCatalogueStore,
+};
 use skill_lifecycle::InstalledTracker;
-use skill_ranking::{HybridRanker, RankedSkill};
-use skill_registry::{LocalRegistry, RegistryProvider};
+use skill_ranking::{
+    EmbeddingProvider, HybridRanker, HybridRetrievalBackend, ModelManager, RankedSkill,
+    RetrievalBackend, RetrievalMode,
+};
+use skill_registry::{CatalogFilter, CatalogueStore, LocalRegistry, RegistryProvider};
 use skill_security::{TrustPolicy, TrustScanner};
 use std::path::{Path, PathBuf};
 use thiserror::Error;
@@ -29,6 +34,10 @@ pub enum RouterError {
     Orchestration(#[from] agent_orchestrator::OrchestrationError),
     #[error("Registry error: {0}")]
     Registry(#[from] skill_registry::RegistryError),
+    #[error("Catalogue store error: {0}")]
+    CatalogStore(#[from] skill_registry::CatalogStoreError),
+    #[error("Ranking error: {0}")]
+    Ranking(#[from] skill_ranking::RankingError),
     #[error("Router error: {0}")]
     Custom(String),
 }
@@ -361,6 +370,145 @@ impl SkillRouter {
             )
         })
     }
+
+    pub fn default_db_path(&self) -> PathBuf {
+        self.root_dir.join("catalog").join("skills.db")
+    }
+
+    pub fn open_sqlite_store(
+        &self,
+        db_path: Option<&Path>,
+    ) -> Result<SqliteCatalogueStore, RouterError> {
+        let p = db_path
+            .map(|x| x.to_path_buf())
+            .unwrap_or_else(|| self.default_db_path());
+        Ok(SqliteCatalogueStore::open(p)?)
+    }
+
+    /// Bounded FTS5 candidate generation + hybrid/neural reranking over large SQLite catalogues.
+    pub fn search_catalogue(
+        &self,
+        query: &str,
+        opts: &EnterpriseSearchOptions,
+    ) -> Result<EnterpriseSearchResult, RouterError> {
+        let store = self.open_sqlite_store(opts.db_path.as_deref())?;
+        let candidate_limit = opts.candidate_limit.max(opts.limit).clamp(1, 500);
+        let candidates = store.search(query, &opts.filter, candidate_limit)?;
+
+        let cached_embeddings = std::collections::HashMap::new();
+        let provider_box: Option<Box<dyn EmbeddingProvider>> = None;
+        let mut neural_fallback_reason: Option<String> = None;
+
+        if opts.use_neural {
+            let model_dir = opts
+                .model_dir
+                .clone()
+                .unwrap_or_else(|| ModelManager::default_model_dir(&self.root_dir));
+            #[cfg(feature = "onnx")]
+            {
+                match skill_ranking::OnnxEmbeddingProvider::load(&model_dir) {
+                    Ok(prov) => {
+                        let ids: Vec<String> = candidates.iter().map(|c| c.id.clone()).collect();
+                        if let Ok(embs) = store.get_embeddings_for_ids(&ids, prov.model_id()) {
+                            for e in embs {
+                                cached_embeddings.insert(e.skill_id, e.vector);
+                            }
+                        }
+                        provider_box = Some(Box::new(prov));
+                    }
+                    Err(e) => {
+                        neural_fallback_reason = Some(format!(
+                            "ONNX model at '{}' unavailable ({}); falling back to BM25",
+                            model_dir.display(),
+                            e
+                        ));
+                    }
+                }
+            }
+            #[cfg(not(feature = "onnx"))]
+            {
+                let _ = model_dir;
+                neural_fallback_reason = Some(
+                    "Binary built without 'onnx' feature; falling back to deterministic BM25"
+                        .to_string(),
+                );
+            }
+        }
+
+        let mode = if opts.use_neural && provider_box.is_some() {
+            RetrievalMode::HybridLexicalAndNeural {
+                neural_weight: opts.neural_weight,
+            }
+        } else if opts.use_ngram {
+            RetrievalMode::HybridLexicalAndNgram
+        } else {
+            RetrievalMode::LexicalOnly
+        };
+
+        let backend = HybridRetrievalBackend {
+            mode,
+            neural_provider: provider_box.as_deref(),
+        };
+        let mut resp = backend.search(
+            query,
+            &candidates,
+            &cached_embeddings,
+            &opts.agent,
+            opts.limit,
+        )?;
+        if neural_fallback_reason.is_some() && opts.use_neural {
+            resp.fallback_used = true;
+            resp.fallback_reason = neural_fallback_reason;
+        }
+
+        Ok(EnterpriseSearchResult {
+            query: query.to_string(),
+            candidates_evaluated: candidates.len(),
+            mode_used: resp.mode_used,
+            fallback_used: resp.fallback_used,
+            fallback_reason: resp.fallback_reason,
+            results: resp.ranked,
+        })
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct EnterpriseSearchOptions {
+    pub db_path: Option<PathBuf>,
+    pub model_dir: Option<PathBuf>,
+    pub agent: String,
+    pub limit: usize,
+    pub candidate_limit: usize,
+    pub use_neural: bool,
+    pub use_ngram: bool,
+    pub neural_weight: f32,
+    pub filter: CatalogFilter,
+}
+
+impl Default for EnterpriseSearchOptions {
+    fn default() -> Self {
+        Self {
+            db_path: None,
+            model_dir: None,
+            agent: "antigravity".to_string(),
+            limit: 10,
+            candidate_limit: 200,
+            use_neural: false,
+            use_ngram: false,
+            neural_weight: 0.35,
+            filter: CatalogFilter::default(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EnterpriseSearchResult {
+    pub query: String,
+    pub candidates_evaluated: usize,
+    pub mode_used: String,
+    pub fallback_used: bool,
+    pub fallback_reason: Option<String>,
+    pub results: Vec<RankedSkill>,
 }
 
 #[cfg(test)]
