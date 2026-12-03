@@ -82,15 +82,15 @@ skill-router route "Optimize SQL queries" --json --no-network
 Searches across local repository skills, installed workspace skills, and the remote catalogue using hybrid ranking:
 ```bash
 skill-router find "React performance optimization"
-skill-router find "database migration" --json --max-skills 5
+skill-router find "database migration" --json --limit 5
 ```
 
 ### 3.4 Catalogue Synchronization (`sync-catalog`)
 Synchronizes public skill metadata from SkillsDirectory with pagination and interrupted-session resumption:
 ```bash
 skill-router sync-catalog
-skill-router sync-catalog --page-size 50 --max-pages 2
-skill-router sync-catalog --restart
+skill-router sync-catalog --limit 50
+skill-router sync-catalog --reset
 ```
 
 ### 3.5 Exact Skill Installation (`install-skill`)
@@ -167,5 +167,5 @@ npm run test:legacy-archive
 
 - **V0.1 (Legacy Prototype):** Initial proof-of-concept exploring keyword discovery and basic routing.
 - **V0.2 (Node.js Baseline — Retired/Archived):** Historical baseline archived under `tests/legacy-v0.2-reference/` for parity verification (`RUST-AC-19`). Tag: `v0.2.0`.
-- **V0.3 (Rust Core Engine — Active):** Production 13-crate Cargo workspace (`router-core`, `task-intelligence`, `skill-discovery`, `skill-ranking`, `skill-security`, `skill-activation`, `agent-orchestrator`, `skill-lifecycle`, `router-cli`, `runtime-adapters`, `skill-registry`, `skill-schema`, `skill-telemetry`) providing native CLI distribution, sub-5ms cold start, and sub-50ms 10k-skill BM25 search.
+- **V0.3 (Rust Core Engine — Active):** Production 13-crate Cargo workspace (`router-core`, `task-intelligence`, `issue-analyzer`, `skill-registry`, `skill-discovery`, `skill-ranking`, `skill-security`, `skill-activation`, `agent-orchestrator`, `runtime-adapters`, `skill-lifecycle`, `execution-engine`, `router-cli`) providing native CLI distribution (`0.3.0` workspace/CLI package line; `0.3.3` release patch), sub-1ms cold start, and sub-50ms 10k-skill BM25 search.
 - **V0.4 (Enterprise & Local Neural Models):** Local ONNX Runtime neural embeddings, SQLite catalogue indexing for 100k+ skills, and interactive terminal UI.

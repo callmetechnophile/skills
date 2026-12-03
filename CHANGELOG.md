@@ -6,7 +6,7 @@ All notable changes to this project are documented in this file.
 
 ### Added
 - **Cross-Engine Differential Parity Harness (`RUST-AC-16`):** Added `scripts/parity-harness.mjs` validating JSON-schema and behavioral parity between Node.js V0.2 and Rust `skill-router` across all 7 canonical E2E scenarios (`7/7 PASSED`), generating `docs/release/v0.3/evidence/ac-16-parity-report.json` and `.md`.
-- **Performance Benchmark Suite (`RUST-AC-17`):** Added `crates/router-core/benches/router_benchmarks.rs` (`harness = false`) with `--enforce-thresholds`, verifying cold-start (`P95 = 3.189 ms < 20.0 ms`) and 10,000-skill BM25 search (`P95 = 8.175 ms < 50.0 ms`), generating `docs/release/v0.3/evidence/ac-17-benchmark-report.json` and `.md`.
+- **Performance Benchmark Suite (`RUST-AC-17`):** Added `crates/router-core/benches/router_benchmarks.rs` (`harness = false`) with `--enforce-thresholds`, verifying cold-start (`P50 = 0.0791 ms`, `P95 = 0.1440 ms`, `P99 = 0.2986 ms < 20.0 ms`) and 10,000-skill BM25 search (`P50 = 3.6739 ms`, `P95 = 8.0903 ms`, `P99 = 13.6773 ms < 50.0 ms`), generating `docs/release/v0.3/evidence/ac-17-benchmark-report.json` and `.md`.
 - **CI Gates (`.github/workflows/test.yml`):** Added `RUST-AC-16` parity harness execution to `rust-ci` (Ubuntu, macOS, Windows), added `rust-bench` job enforcing `RUST-AC-17` thresholds on `ubuntu-latest`, and replaced active V0.2 syntax checks with `legacy-archive-check`.
 
 ### Fixed & Reconciled (Pre-Merge Remediation)
