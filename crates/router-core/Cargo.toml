@@ -27,3 +27,7 @@ uuid = { workspace = true }
 [[bench]]
 name = "router_benchmarks"
 harness = false
+
+[[bench]]
+name = "v04_retrieval_benchmarks"
+harness = false
