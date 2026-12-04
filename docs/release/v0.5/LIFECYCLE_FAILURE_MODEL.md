@@ -1,6 +1,11 @@
 # V0.5 Lifecycle Failure Model
 
-**Status:** Initial model for review; not yet validated by fault-injection tests.
+**Status:** Implemented & validated in M1 (`fd-lock` advisory locking + `.skill-router-tx.json` intent recovery).
+
+### Implemented Guarantees & Operating Assumptions
+- **Advisory Locking (`fd-lock v4.0.4`):** `<ledger>.lock` is acquired exclusively (`try_write` with bounded `10s` default timeout / `SKILL_ROUTER_LOCK_TIMEOUT_MS`) for `record_installation`, `remove_skill`, `save_ledger`, `recover`, and Stage 8 of `install_skill_impl`; and shared (`try_read`) for `load_ledger`, `list_skills`, and `verify_skills`. Process termination (`kill()`) causes the OS kernel to release the advisory lock automatically.
+- **Transaction Intent (`.skill-router-tx.json`):** `Prepared` intent is persisted (via temp file + `sync_all` + rename) before backup/replace, updated to `Committed` after `save_ledger_unlocked`, and removed after backup cleanup. On restart, `recover()` rolls back un-committed `Prepared` transactions (restoring backup) and completes cleanup for `Committed` transactions without blessing unverified content.
+- **Platform Assumptions & Limitations:** Advisory locks require processes to use `InstalledTracker` (external editors bypassing `.lock` are outside the coordination boundary). Parent-directory `sync_all` after rename is executed on Unix (`#[cfg(unix)]`); Windows does not support `sync_all()` on directory handles (relies on NTFS metadata flush semantics). Cross-resource atomic transactions across arbitrary filesystem directories and JSON files are not claimed; the guarantee is a serialized, idempotently recoverable protocol.
 
 ## Actors
 

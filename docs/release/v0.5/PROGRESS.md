@@ -39,3 +39,17 @@
   - `test_m0_repro_concurrent_ledger_lost_update`: Reproduced lost update across 2 independent processes (`1` surviving entry `["skill-B"]` out of `2`).
   - `v05_cold_onnx_baseline --enforce-live`: Reproduced cold 3,242-skill ONNX indexing (`426,758.7 ms`, `7.60 texts/s`, `peak_rss_mb = 1114.5 MB`, `rss_after_sqlite_index_mb = 171.8 MB`).
 - **Next task:** `V0.5-M1-LOCKING` — implement cross-process advisory locking, durable transaction intent/recovery, and multi-process/crash-recovery tests in `skill-lifecycle`.
+
+
+## Iteration 2 — M1 Lifecycle Concurrency & Durability
+- **Task:** `V0.5-M1-LOCKING`
+- **Status:** **PASS**
+- **Files modified/created:**
+  - `crates/skill-lifecycle/Cargo.toml` (`fd-lock = "4"`)
+  - `crates/skill-lifecycle/src/lib.rs`
+  - `crates/skill-lifecycle/tests/m0_concurrency_repro.rs`
+  - `crates/skill-lifecycle/tests/m1_durability_tests.rs`
+  - `docs/release/v0.5/LIFECYCLE_FAILURE_MODEL.md`
+  - `docs/release/v0.5/V0.5_ACCEPTANCE_CRITERIA.md`
+- **Tests executed:** `cargo +stable-x86_64-pc-windows-gnu test -p skill-lifecycle` (`13/13` unit tests, `1/1` 4-process concurrency test, `3/3` M1 durability/crash/timeout/kill tests).
+- **Next task:** `V0.5-M2-BOUNDED-RSS` — reduce cold 3,242-skill ONNX indexing peak RSS from `1,114.5 MB` to `<= 512 MB` via dynamic batch sequence padding + bounded batch size + streaming SQLite upserts.

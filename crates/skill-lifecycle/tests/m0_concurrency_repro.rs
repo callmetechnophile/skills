@@ -1,7 +1,5 @@
 use skill_lifecycle::{InstalledSkill, InstalledTracker};
-use std::path::Path;
 use std::process::Command;
-use std::time::{Duration, Instant};
 
 fn dummy_skill(id: &str) -> InstalledSkill {
     InstalledSkill {
@@ -20,86 +18,55 @@ fn dummy_skill(id: &str) -> InstalledSkill {
     }
 }
 
-fn wait_for_file(path: &Path, timeout: Duration) {
-    let start = Instant::now();
-    while !path.exists() {
-        if start.elapsed() > timeout {
-            panic!("Timed out waiting for barrier file {}", path.display());
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    }
-}
-
 #[test]
-fn test_m0_repro_concurrent_ledger_lost_update() {
+fn test_m1_serialized_record_installation_preserves_all_concurrent_writers() {
     if let Ok(worker_id) = std::env::var("SR_M0_WORKER") {
         let root = std::env::var("SR_M0_ROOT").unwrap();
-        let barrier_dir = Path::new(&root).join("barriers");
         let tracker = InstalledTracker::new(&root);
-
-        // Both workers load the initial empty ledger before either commits
-        let mut ledger = tracker.load_ledger().unwrap();
-        std::fs::write(barrier_dir.join(format!("loaded_{}", worker_id)), b"1").unwrap();
-        wait_for_file(&barrier_dir.join("go_save"), Duration::from_secs(10));
-
-        if worker_id == "B" {
-            // Let A finish save_ledger first so B deterministically overwrites A
-            wait_for_file(&barrier_dir.join("done_A"), Duration::from_secs(10));
-        }
-
-        ledger
-            .installed
-            .push(dummy_skill(&format!("skill-{}", worker_id)));
-        tracker.save_ledger(ledger).unwrap();
-        std::fs::write(barrier_dir.join(format!("done_{}", worker_id)), b"1").unwrap();
+        tracker
+            .record_installation(dummy_skill(&format!("skill-{}", worker_id)), false)
+            .unwrap();
         return;
     }
 
-    let root = std::env::temp_dir().join(format!("sr_m0_repro_{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("sr_m1_ser_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(root.join("barriers")).unwrap();
+    std::fs::create_dir_all(&root).unwrap();
 
     let tracker = InstalledTracker::new(&root);
     tracker.save_ledger(tracker.load_ledger().unwrap()).unwrap();
 
     let exe = std::env::current_exe().unwrap();
-    let mut child_a = Command::new(&exe)
-        .env("SR_M0_WORKER", "A")
-        .env("SR_M0_ROOT", root.to_str().unwrap())
-        .args(["--exact", "test_m0_repro_concurrent_ledger_lost_update"])
-        .spawn()
-        .unwrap();
-    let mut child_b = Command::new(&exe)
-        .env("SR_M0_WORKER", "B")
-        .env("SR_M0_ROOT", root.to_str().unwrap())
-        .args(["--exact", "test_m0_repro_concurrent_ledger_lost_update"])
-        .spawn()
-        .unwrap();
+    let mut children = Vec::new();
+    for id in ["A", "B", "C", "D"] {
+        children.push(
+            Command::new(&exe)
+                .env("SR_M0_WORKER", id)
+                .env("SR_M0_ROOT", root.to_str().unwrap())
+                .args([
+                    "--exact",
+                    "test_m1_serialized_record_installation_preserves_all_concurrent_writers",
+                ])
+                .spawn()
+                .unwrap(),
+        );
+    }
 
-    wait_for_file(&root.join("barriers/loaded_A"), Duration::from_secs(10));
-    wait_for_file(&root.join("barriers/loaded_B"), Duration::from_secs(10));
-    std::fs::write(root.join("barriers/go_save"), b"1").unwrap();
-
-    assert!(child_a.wait().unwrap().success());
-    assert!(child_b.wait().unwrap().success());
+    for mut c in children {
+        assert!(c.wait().unwrap().success());
+    }
 
     let final_ledger = tracker.load_ledger().unwrap();
-    println!(
-        "M0 REPRO RESULT: {} entries survived out of 2 concurrent writers ({:?})",
+    assert_eq!(
         final_ledger.installed.len(),
+        4,
+        "Expected all 4 concurrent writers to survive under M1 advisory locking, got {:?}",
         final_ledger
             .installed
             .iter()
             .map(|s| s.skill_id.as_str())
             .collect::<Vec<_>>()
     );
-    // On vulnerable M0 unlocked implementation, Worker B overwrites Worker A -> only 1 entry survives!
-    assert_eq!(
-        final_ledger.installed.len(),
-        1,
-        "Expected M0 reproducer to demonstrate lost update (1 surviving entry)"
-    );
-    assert_eq!(final_ledger.installed[0].skill_id, "skill-B");
 
     let _ = std::fs::remove_dir_all(&root);
 }

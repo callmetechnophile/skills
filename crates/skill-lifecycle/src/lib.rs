@@ -54,6 +54,26 @@ pub enum LifecycleError {
     NetworkDisabled(String),
     #[error("Network error: {0}")]
     Network(String),
+    #[error("Lifecycle lock acquisition timed out: {0}")]
+    LockTimeout(String),
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+enum TxStage {
+    Prepared,
+    Committed,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct PendingTx {
+    tx_id: String,
+    stage: TxStage,
+    skill_id: String,
+    dest_rel_dir: String,
+    staging_rel_dir: String,
+    backup_rel_dir: String,
+    had_existing_dir: bool,
+    expected_hash: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -290,6 +310,7 @@ pub struct InstalledTracker {
     pub github_raw_base: String,
     pub no_network: bool,
     timeout_secs: u64,
+    lock_timeout: std::time::Duration,
     http_client: std::sync::OnceLock<reqwest::Client>,
 }
 
@@ -324,6 +345,11 @@ impl InstalledTracker {
         let api_base = github_api_base.into().trim_end_matches('/').to_string();
         let raw_base = github_raw_base.into().trim_end_matches('/').to_string();
 
+        let lock_timeout_ms = std::env::var("SKILL_ROUTER_LOCK_TIMEOUT_MS")
+            .ok()
+            .and_then(|v| v.parse::<u64>().ok())
+            .unwrap_or(10_000);
+
         Self {
             root_dir: root,
             ledger_path: ledger,
@@ -333,8 +359,223 @@ impl InstalledTracker {
             github_raw_base: raw_base,
             no_network,
             timeout_secs,
+            lock_timeout: std::time::Duration::from_millis(lock_timeout_ms),
             http_client: std::sync::OnceLock::new(),
         }
+    }
+
+    pub fn with_lock_timeout(mut self, timeout: std::time::Duration) -> Self {
+        self.lock_timeout = timeout;
+        self
+    }
+
+    pub fn lock_file_path(&self) -> PathBuf {
+        let parent = self.ledger_path.parent().unwrap_or_else(|| Path::new("."));
+        let filename = self
+            .ledger_path
+            .file_name()
+            .and_then(|f| f.to_str())
+            .unwrap_or(".installed-skills.json");
+        parent.join(format!("{}.lock", filename))
+    }
+
+    pub fn tx_intent_path(&self) -> PathBuf {
+        self.root_dir.join(".skill-router-tx.json")
+    }
+
+    fn sync_parent_dir(path: &Path) -> std::io::Result<()> {
+        #[cfg(unix)]
+        if let Some(parent) = path.parent() {
+            if !parent.as_os_str().is_empty() {
+                if let Ok(dir) = std::fs::File::open(parent) {
+                    dir.sync_all()?;
+                }
+            }
+        }
+        #[cfg(not(unix))]
+        let _ = path;
+        Ok(())
+    }
+
+    pub fn with_exclusive_lock<F, T>(&self, f: F) -> Result<T, LifecycleError>
+    where
+        F: FnOnce() -> Result<T, LifecycleError>,
+    {
+        let lock_path = self.lock_file_path();
+        if let Some(parent) = lock_path.parent() {
+            if !parent.as_os_str().is_empty() {
+                std::fs::create_dir_all(parent)?;
+            }
+        }
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(&lock_path)?;
+        let mut rw = fd_lock::RwLock::new(file);
+        let start = std::time::Instant::now();
+        loop {
+            match rw.try_write() {
+                Ok(_guard) => return f(),
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    if start.elapsed() >= self.lock_timeout {
+                        return Err(LifecycleError::LockTimeout(format!(
+                            "Timed out after {:?} waiting for exclusive lifecycle lock '{}'",
+                            self.lock_timeout,
+                            lock_path.display()
+                        )));
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                Err(e) => return Err(LifecycleError::Io(e)),
+            }
+        }
+    }
+
+    pub fn with_shared_lock<F, T>(&self, f: F) -> Result<T, LifecycleError>
+    where
+        F: FnOnce() -> Result<T, LifecycleError>,
+    {
+        let lock_path = self.lock_file_path();
+        if let Some(parent) = lock_path.parent() {
+            if !parent.as_os_str().is_empty() {
+                std::fs::create_dir_all(parent)?;
+            }
+        }
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(&lock_path)?;
+        let rw = fd_lock::RwLock::new(file);
+        let start = std::time::Instant::now();
+        loop {
+            match rw.try_read() {
+                Ok(_guard) => return f(),
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    if start.elapsed() >= self.lock_timeout {
+                        return Err(LifecycleError::LockTimeout(format!(
+                            "Timed out after {:?} waiting for shared lifecycle lock '{}'",
+                            self.lock_timeout,
+                            lock_path.display()
+                        )));
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                Err(e) => return Err(LifecycleError::Io(e)),
+            }
+        }
+    }
+
+    fn write_tx_intent_unlocked(&self, tx: &PendingTx) -> Result<(), LifecycleError> {
+        let tx_path = self.tx_intent_path();
+        let parent = tx_path.parent().unwrap_or_else(|| Path::new("."));
+        std::fs::create_dir_all(parent)?;
+        let tmp_path = parent.join(format!(
+            ".skill-router-tx.json.tmp.{}",
+            uuid::Uuid::new_v4()
+        ));
+        let json = serde_json::to_string_pretty(tx)? + "\n";
+        let write_res = (|| -> std::io::Result<()> {
+            let mut file = std::fs::File::create(&tmp_path)?;
+            file.write_all(json.as_bytes())?;
+            file.flush()?;
+            file.sync_all()?;
+            Ok(())
+        })();
+        if let Err(e) = write_res {
+            let _ = std::fs::remove_file(&tmp_path);
+            return Err(LifecycleError::Io(e));
+        }
+        if let Err(e) = std::fs::rename(&tmp_path, &tx_path) {
+            let _ = std::fs::remove_file(&tmp_path);
+            return Err(LifecycleError::Io(e));
+        }
+        Self::sync_parent_dir(&tx_path)?;
+        Ok(())
+    }
+
+    fn recover_pending_transactions_unlocked(&self) -> Result<(), LifecycleError> {
+        let tx_path = self.tx_intent_path();
+        if !tx_path.exists() {
+            return Ok(());
+        }
+        let raw = std::fs::read_to_string(&tx_path)?;
+        let tx: PendingTx = match serde_json::from_str(&raw) {
+            Ok(parsed) => parsed,
+            Err(e) => {
+                let ts = Utc::now().format("%Y%m%d%H%M%S");
+                let backup = tx_path.with_extension(format!("corrupt.{}", ts));
+                let _ = std::fs::copy(&tx_path, &backup);
+                return Err(LifecycleError::CorruptedLedger(format!(
+                    "Corrupted pending transaction intent '{}': {}. Backup at '{}'.",
+                    tx_path.display(),
+                    e,
+                    backup.display()
+                )));
+            }
+        };
+
+        let dest_rel = validate_relative_skill_path(&tx.dest_rel_dir)?;
+        let staging_rel = validate_relative_skill_path(&tx.staging_rel_dir)?;
+        let backup_rel = validate_relative_skill_path(&tx.backup_rel_dir)?;
+        let dest_dir = self.root_dir.join(&dest_rel);
+        let staging_dir = self.root_dir.join(&staging_rel);
+        let backup_dir = self.root_dir.join(&backup_rel);
+
+        let ledger = self.load_ledger_unlocked()?;
+        let committed_in_ledger = ledger
+            .installed
+            .iter()
+            .any(|s| s.skill_id == tx.skill_id && s.content_hash == tx.expected_hash);
+
+        if tx.stage == TxStage::Committed || committed_in_ledger {
+            if dest_dir.is_dir() {
+                let actual = compute_directory_sha256(&dest_dir)?;
+                if actual != tx.expected_hash {
+                    let quarantine = self
+                        .root_dir
+                        .join(".agents")
+                        .join("skills")
+                        .join(format!(".quarantine.{}", tx.tx_id));
+                    let _ = std::fs::rename(&dest_dir, &quarantine);
+                    return Err(LifecycleError::TamperDetected(format!(
+                        "Committed transaction '{}' destination hash mismatch (expected {}, got {}); quarantined at '{}'.",
+                        tx.tx_id,
+                        tx.expected_hash,
+                        actual,
+                        quarantine.display()
+                    )));
+                }
+            }
+            if backup_dir.exists() {
+                let _ = std::fs::remove_dir_all(&backup_dir);
+            }
+            if staging_dir.exists() {
+                let _ = std::fs::remove_dir_all(&staging_dir);
+            }
+            let _ = std::fs::remove_file(&tx_path);
+            return Ok(());
+        }
+
+        // Pre-commit crash recovery: never silently bless unverified content
+        if dest_dir.exists() {
+            let _ = std::fs::remove_dir_all(&dest_dir);
+        }
+        if tx.had_existing_dir && backup_dir.exists() {
+            std::fs::rename(&backup_dir, &dest_dir)?;
+        }
+        if staging_dir.exists() {
+            let _ = std::fs::remove_dir_all(&staging_dir);
+        }
+        let _ = std::fs::remove_file(&tx_path);
+        Ok(())
+    }
+
+    pub fn recover(&self) -> Result<(), LifecycleError> {
+        self.with_exclusive_lock(|| self.recover_pending_transactions_unlocked())
     }
 
     fn client(&self) -> &reqwest::Client {
@@ -352,6 +593,10 @@ impl InstalledTracker {
     /// 2. File exists and valid -> deserializes and returns ledger.
     /// 3. File exists but corrupted -> creates non-destructive backup and returns CorruptedLedger error.
     pub fn load_ledger(&self) -> Result<LedgerFile, LifecycleError> {
+        self.with_shared_lock(|| self.load_ledger_unlocked())
+    }
+
+    fn load_ledger_unlocked(&self) -> Result<LedgerFile, LifecycleError> {
         if !self.ledger_path.exists() {
             return Ok(LedgerFile {
                 schema_version: "1.0".to_string(),
@@ -384,8 +629,12 @@ impl InstalledTracker {
         }
     }
 
-    /// Atomically saves the ledger file via temporary file flush and rename.
-    pub fn save_ledger(&self, mut ledger: LedgerFile) -> Result<(), LifecycleError> {
+    /// Atomically saves the ledger file via temporary file flush and rename under advisory lock.
+    pub fn save_ledger(&self, ledger: LedgerFile) -> Result<(), LifecycleError> {
+        self.with_exclusive_lock(|| self.save_ledger_unlocked(ledger))
+    }
+
+    fn save_ledger_unlocked(&self, mut ledger: LedgerFile) -> Result<(), LifecycleError> {
         ledger.last_updated = Utc::now();
         let json = serde_json::to_string_pretty(&ledger)? + "\n";
         let parent = self.ledger_path.parent().unwrap_or_else(|| Path::new("."));
@@ -412,11 +661,12 @@ impl InstalledTracker {
             return Err(LifecycleError::Io(e));
         }
 
+        Self::sync_parent_dir(&self.ledger_path)?;
         Ok(())
     }
 
     pub fn list_skills(&self) -> Result<Vec<InstalledSkill>, LifecycleError> {
-        Ok(self.load_ledger()?.installed)
+        self.with_shared_lock(|| Ok(self.load_ledger_unlocked()?.installed))
     }
 
     pub fn record_installation(
@@ -424,50 +674,53 @@ impl InstalledTracker {
         skill: InstalledSkill,
         force: bool,
     ) -> Result<Vec<InstalledSkill>, LifecycleError> {
-        if skill.trust_status == "REJECTED" || skill.trust_status == "QUARANTINED" {
-            return Err(LifecycleError::SecurityRejected(format!(
-                "Cannot record skill '{}' with blocked trust status '{}'.",
-                skill.name, skill.trust_status
-            )));
-        }
+        self.with_exclusive_lock(|| {
+            self.recover_pending_transactions_unlocked()?;
+            if skill.trust_status == "REJECTED" || skill.trust_status == "QUARANTINED" {
+                return Err(LifecycleError::SecurityRejected(format!(
+                    "Cannot record skill '{}' with blocked trust status '{}'.",
+                    skill.name, skill.trust_status
+                )));
+            }
 
-        let mut ledger = self.load_ledger()?;
-        let existing_idx = ledger.installed.iter().position(|s| {
-            s.skill_id == skill.skill_id || (s.source == skill.source && s.name == skill.name)
-        });
+            let mut ledger = self.load_ledger_unlocked()?;
+            let existing_idx = ledger.installed.iter().position(|s| {
+                s.skill_id == skill.skill_id || (s.source == skill.source && s.name == skill.name)
+            });
 
-        if let Some(idx) = existing_idx {
-            let existing = &ledger.installed[idx];
-            if !force {
-                let skill_dir = self.root_dir.join(&existing.installation_path);
-                if skill_dir.exists() {
-                    let current_hash = compute_directory_sha256(&skill_dir).map_err(|e| {
-                        LifecycleError::TamperDetected(format!(
-                            "Failed to compute directory hash for existing skill '{}': {}",
-                            existing.name, e
-                        ))
-                    })?;
-                    if current_hash != existing.content_hash {
-                        return Err(LifecycleError::OverwriteRefused(format!(
-                            "Existing installed skill '{}' was modified locally (directory hash mismatch). Overwrite refused without --force.",
-                            existing.name
-                        )));
+            if let Some(idx) = existing_idx {
+                let existing = &ledger.installed[idx];
+                if !force {
+                    let skill_dir = self.root_dir.join(&existing.installation_path);
+                    if skill_dir.exists() {
+                        let current_hash = compute_directory_sha256(&skill_dir).map_err(|e| {
+                            LifecycleError::TamperDetected(format!(
+                                "Failed to compute directory hash for existing skill '{}': {}",
+                                existing.name, e
+                            ))
+                        })?;
+                        if current_hash != existing.content_hash {
+                            return Err(LifecycleError::OverwriteRefused(format!(
+                                "Existing installed skill '{}' was modified locally (directory hash mismatch). Overwrite refused without --force.",
+                                existing.name
+                            )));
+                        }
                     }
                 }
+                ledger.installed[idx] = skill;
+            } else {
+                ledger.installed.push(skill);
             }
-            ledger.installed[idx] = skill;
-        } else {
-            ledger.installed.push(skill);
-        }
 
-        self.save_ledger(ledger.clone())?;
-        Ok(ledger.installed)
+            self.save_ledger_unlocked(ledger.clone())?;
+            Ok(ledger.installed)
+        })
     }
 
     /// Commits a skill installation record after staging and filesystem replacement have
     /// already been verified. Checks for concurrent ledger modifications against
     /// `expected_prev_hash` rather than re-hashing the newly replaced destination directory.
-    fn commit_verified_ledger_record(
+    fn commit_verified_ledger_record_unlocked(
         &self,
         skill: InstalledSkill,
         expected_prev_hash: Option<&str>,
@@ -479,7 +732,7 @@ impl InstalledTracker {
             )));
         }
 
-        let mut ledger = self.load_ledger()?;
+        let mut ledger = self.load_ledger_unlocked()?;
         let existing_idx = ledger.installed.iter().position(|s| {
             s.skill_id == skill.skill_id || (s.source == skill.source && s.name == skill.name)
         });
@@ -511,12 +764,16 @@ impl InstalledTracker {
             }
         }
 
-        self.save_ledger(ledger.clone())?;
+        self.save_ledger_unlocked(ledger.clone())?;
         Ok(ledger.installed)
     }
 
     pub fn verify_skills(&self) -> Result<VerificationReport, LifecycleError> {
-        let ledger = self.load_ledger()?;
+        self.with_shared_lock(|| self.verify_skills_unlocked())
+    }
+
+    fn verify_skills_unlocked(&self) -> Result<VerificationReport, LifecycleError> {
+        let ledger = self.load_ledger_unlocked()?;
         let mut details = Vec::new();
         let mut intact = 0;
         let mut modified = 0;
@@ -596,14 +853,17 @@ impl InstalledTracker {
     }
 
     pub fn remove_skill(&self, skill_id: &str) -> Result<Option<InstalledSkill>, LifecycleError> {
-        let mut ledger = self.load_ledger()?;
-        if let Some(pos) = ledger.installed.iter().position(|s| s.skill_id == skill_id) {
-            let removed = ledger.installed.remove(pos);
-            self.save_ledger(ledger)?;
-            Ok(Some(removed))
-        } else {
-            Ok(None)
-        }
+        self.with_exclusive_lock(|| {
+            self.recover_pending_transactions_unlocked()?;
+            let mut ledger = self.load_ledger_unlocked()?;
+            if let Some(pos) = ledger.installed.iter().position(|s| s.skill_id == skill_id) {
+                let removed = ledger.installed.remove(pos);
+                self.save_ledger_unlocked(ledger)?;
+                Ok(Some(removed))
+            } else {
+                Ok(None)
+            }
+        })
     }
 
     /// Multi-stage transactional skill directory installation pipeline:
@@ -1048,144 +1308,196 @@ impl InstalledTracker {
             return Err(e);
         }
 
-        // Stage 8: Atomic/backup-and-rollback replacement + ledger commit
-        // Platform note: std::fs::rename cannot atomically overwrite a non-empty directory on
-        // Windows or POSIX, so we move any existing destination to a unique backup directory
-        // first, move staging into destination, commit the ledger, and restore backup on any failure.
-        let had_existing_dir = dest_abs_dir.exists();
-        if had_existing_dir {
-            if backup_dir.exists() {
-                let _ = std::fs::remove_dir_all(&staging_dir);
-                return Err(LifecycleError::TransactionFailed {
-                    stage: "BackupExisting".to_string(),
-                    message: format!("Backup directory collision at '{}'.", backup_dir.display()),
-                });
-            }
-            if let Err(e) = std::fs::rename(&dest_abs_dir, &backup_dir) {
-                let _ = std::fs::remove_dir_all(&staging_dir);
-                return Err(LifecycleError::TransactionFailed {
-                    stage: "BackupExisting".to_string(),
-                    message: format!("Failed to move existing installation to backup: {}", e),
-                });
-            }
-        }
+        // Stage 8: Serialized, crash-recoverable backup-and-rollback replacement + ledger commit
+        let staging_rel_dir = format!(".agents/skills/.staging.{}", tx_id);
+        let backup_rel_dir = format!(".agents/skills/.backup.{}", tx_id);
 
-        #[cfg(test)]
-        let replace_res = if hooks.fail_stage == Some(FailStage::FilesystemReplace) {
-            Err(std::io::Error::other("Injected FilesystemReplace failure"))
-        } else {
-            std::fs::rename(&staging_dir, &dest_abs_dir)
-        };
-        #[cfg(not(test))]
-        let replace_res = std::fs::rename(&staging_dir, &dest_abs_dir);
+        let record = self.with_exclusive_lock(|| {
+            self.recover_pending_transactions_unlocked()?;
 
-        if let Err(e) = replace_res {
-            let mut notes = Vec::new();
-            if let Err(rm_err) = std::fs::remove_dir_all(&staging_dir) {
-                notes.push(format!("staging cleanup error: {}", rm_err));
+            // Re-validate destination & ledger state inside the exclusive lock to close TOCTOU
+            let locked_ledger = self.load_ledger_unlocked()?;
+            let locked_existing = locked_ledger
+                .installed
+                .iter()
+                .find(|s| s.skill_id == skill_id || (s.source == options.repo && s.name == skill_name));
+            let locked_expected_prev = locked_existing.map(|e| e.content_hash.clone());
+            if locked_expected_prev != expected_prev_hash {
+                let _ = std::fs::remove_dir_all(&staging_dir);
+                return Err(LifecycleError::OverwriteRefused(format!(
+                    "Concurrent lifecycle mutation detected for '{}' before commit.",
+                    skill_name
+                )));
             }
-            if had_existing_dir && backup_dir.exists() {
-                if let Err(rb_err) = std::fs::rename(&backup_dir, &dest_abs_dir) {
-                    notes.push(format!("backup restore error: {}", rb_err));
+
+            let had_existing_dir = dest_abs_dir.exists();
+            let pending_tx = PendingTx {
+                tx_id: tx_id.to_string(),
+                stage: TxStage::Prepared,
+                skill_id: skill_id.clone(),
+                dest_rel_dir: dest_rel_dir.clone(),
+                staging_rel_dir: staging_rel_dir.clone(),
+                backup_rel_dir: backup_rel_dir.clone(),
+                had_existing_dir,
+                expected_hash: calculated_hash.clone(),
+            };
+            if let Err(e) = self.write_tx_intent_unlocked(&pending_tx) {
+                let _ = std::fs::remove_dir_all(&staging_dir);
+                return Err(e);
+            }
+
+            if had_existing_dir {
+                if backup_dir.exists() {
+                    let _ = std::fs::remove_dir_all(&staging_dir);
+                    let _ = std::fs::remove_file(self.tx_intent_path());
+                    return Err(LifecycleError::TransactionFailed {
+                        stage: "BackupExisting".to_string(),
+                        message: format!("Backup directory collision at '{}'.", backup_dir.display()),
+                    });
+                }
+                if let Err(e) = std::fs::rename(&dest_abs_dir, &backup_dir) {
+                    let _ = std::fs::remove_dir_all(&staging_dir);
+                    let _ = std::fs::remove_file(self.tx_intent_path());
+                    return Err(LifecycleError::TransactionFailed {
+                        stage: "BackupExisting".to_string(),
+                        message: format!("Failed to move existing installation to backup: {}", e),
+                    });
                 }
             }
-            let extra = if notes.is_empty() {
-                String::new()
+
+            #[cfg(test)]
+            let replace_res = if hooks.fail_stage == Some(FailStage::FilesystemReplace) {
+                Err(std::io::Error::other("Injected FilesystemReplace failure"))
             } else {
-                format!(" ({})", notes.join("; "))
+                std::fs::rename(&staging_dir, &dest_abs_dir)
             };
-            return Err(LifecycleError::TransactionFailed {
-                stage: "FilesystemReplace".to_string(),
-                message: format!(
-                    "Failed to move staged directory into destination: {}{}",
-                    e, extra
-                ),
-            });
-        }
+            #[cfg(not(test))]
+            let replace_res = std::fs::rename(&staging_dir, &dest_abs_dir);
 
-        let record = InstalledSkill {
-            skill_id,
-            name: skill_name,
-            version: fm.version.unwrap_or_else(default_unspecified),
-            source: options.repo.clone(),
-            commit_sha,
-            license: fm.license.unwrap_or_else(default_unspecified),
-            installation_path: dest_rel_dir,
-            target_agent: options.agent.clone(),
-            content_hash: calculated_hash,
-            trust_status: worst_status.as_str().to_string(),
-            installed_at: Utc::now(),
-            last_verification: Utc::now(),
-        };
+            if let Err(e) = replace_res {
+                let mut notes = Vec::new();
+                if let Err(rm_err) = std::fs::remove_dir_all(&staging_dir) {
+                    notes.push(format!("staging cleanup error: {}", rm_err));
+                }
+                if had_existing_dir && backup_dir.exists() {
+                    if let Err(rb_err) = std::fs::rename(&backup_dir, &dest_abs_dir) {
+                        notes.push(format!("backup restore error: {}", rb_err));
+                    }
+                }
+                let _ = std::fs::remove_file(self.tx_intent_path());
+                let extra = if notes.is_empty() {
+                    String::new()
+                } else {
+                    format!(" ({})", notes.join("; "))
+                };
+                return Err(LifecycleError::TransactionFailed {
+                    stage: "FilesystemReplace".to_string(),
+                    message: format!(
+                        "Failed to move staged directory into destination: {}{}",
+                        e, extra
+                    ),
+                });
+            }
 
-        #[cfg(test)]
-        if let Some(hook) = hooks.concurrent_hook {
-            if let Ok(mut ledger) = self.load_ledger() {
-                match hook {
-                    ConcurrentLedgerHook::DeleteEntry => {
-                        ledger.installed.retain(|s| s.skill_id != record.skill_id);
-                        let _ = self.save_ledger(ledger);
-                    }
-                    ConcurrentLedgerHook::CreateEntry => {
-                        let mut other = record.clone();
-                        other.content_hash = "concurrent_created_hash".to_string();
-                        ledger.installed.push(other);
-                        let _ = self.save_ledger(ledger);
-                    }
-                    ConcurrentLedgerHook::MutateHash => {
-                        for s in &mut ledger.installed {
-                            if s.skill_id == record.skill_id {
-                                s.content_hash = "concurrent_mutated_hash".to_string();
-                            }
+            let record = InstalledSkill {
+                skill_id: skill_id.clone(),
+                name: skill_name.clone(),
+                version: fm.version.clone().unwrap_or_else(default_unspecified),
+                source: options.repo.clone(),
+                commit_sha: commit_sha.clone(),
+                license: fm.license.clone().unwrap_or_else(default_unspecified),
+                installation_path: dest_rel_dir.clone(),
+                target_agent: options.agent.clone(),
+                content_hash: calculated_hash.clone(),
+                trust_status: worst_status.as_str().to_string(),
+                installed_at: Utc::now(),
+                last_verification: Utc::now(),
+            };
+
+            #[cfg(test)]
+            if let Some(hook) = hooks.concurrent_hook {
+                if let Ok(mut ledger) = self.load_ledger_unlocked() {
+                    match hook {
+                        ConcurrentLedgerHook::DeleteEntry => {
+                            ledger.installed.retain(|s| s.skill_id != record.skill_id);
+                            let _ = self.save_ledger_unlocked(ledger);
                         }
-                        let _ = self.save_ledger(ledger);
+                        ConcurrentLedgerHook::CreateEntry => {
+                            let mut other = record.clone();
+                            other.content_hash = "concurrent_created_hash".to_string();
+                            ledger.installed.push(other);
+                            let _ = self.save_ledger_unlocked(ledger);
+                        }
+                        ConcurrentLedgerHook::MutateHash => {
+                            for s in &mut ledger.installed {
+                                if s.skill_id == record.skill_id {
+                                    s.content_hash = "concurrent_mutated_hash".to_string();
+                                }
+                            }
+                            let _ = self.save_ledger_unlocked(ledger);
+                        }
                     }
                 }
             }
-        }
 
-        #[cfg(test)]
-        let ledger_res = if hooks.fail_stage == Some(FailStage::LedgerCommit) {
-            Err(LifecycleError::Io(std::io::Error::other(
-                "Injected LedgerCommit failure",
-            )))
-        } else {
-            self.commit_verified_ledger_record(record.clone(), expected_prev_hash.as_deref())
-        };
-        #[cfg(not(test))]
-        let ledger_res =
-            self.commit_verified_ledger_record(record.clone(), expected_prev_hash.as_deref());
+            #[cfg(test)]
+            let ledger_res = if hooks.fail_stage == Some(FailStage::LedgerCommit) {
+                Err(LifecycleError::Io(std::io::Error::other(
+                    "Injected LedgerCommit failure",
+                )))
+            } else {
+                self.commit_verified_ledger_record_unlocked(
+                    record.clone(),
+                    locked_expected_prev.as_deref(),
+                )
+            };
+            #[cfg(not(test))]
+            let ledger_res = self.commit_verified_ledger_record_unlocked(
+                record.clone(),
+                locked_expected_prev.as_deref(),
+            );
 
-        if let Err(e) = ledger_res {
-            let mut rollback_notes = Vec::new();
-            if let Err(rm_err) = std::fs::remove_dir_all(&dest_abs_dir) {
-                rollback_notes.push(format!("destination removal error: {}", rm_err));
+            if let Err(e) = ledger_res {
+                let mut rollback_notes = Vec::new();
+                if let Err(rm_err) = std::fs::remove_dir_all(&dest_abs_dir) {
+                    rollback_notes.push(format!("destination removal error: {}", rm_err));
+                }
+                if had_existing_dir && backup_dir.exists() {
+                    if let Err(rb_err) = std::fs::rename(&backup_dir, &dest_abs_dir) {
+                        rollback_notes.push(format!("backup restore error: {}", rb_err));
+                    }
+                }
+                let _ = std::fs::remove_file(self.tx_intent_path());
+                let status_note = if rollback_notes.is_empty() {
+                    "filesystem rolled back".to_string()
+                } else {
+                    format!("rollback errors: {}", rollback_notes.join("; "))
+                };
+                return Err(LifecycleError::TransactionFailed {
+                    stage: "LedgerCommit".to_string(),
+                    message: format!("Ledger commit failed ({}): {}", status_note, e),
+                });
             }
+
+            let committed_tx = PendingTx {
+                stage: TxStage::Committed,
+                ..pending_tx
+            };
+            let _ = self.write_tx_intent_unlocked(&committed_tx);
+
             if had_existing_dir && backup_dir.exists() {
-                if let Err(rb_err) = std::fs::rename(&backup_dir, &dest_abs_dir) {
-                    rollback_notes.push(format!("backup restore error: {}", rb_err));
+                if let Err(e) = std::fs::remove_dir_all(&backup_dir) {
+                    eprintln!(
+                        "Warning: skill installed and ledger committed, but failed to clean up backup '{}': {}",
+                        backup_dir.display(),
+                        e
+                    );
                 }
             }
-            let status_note = if rollback_notes.is_empty() {
-                "filesystem rolled back".to_string()
-            } else {
-                format!("rollback errors: {}", rollback_notes.join("; "))
-            };
-            return Err(LifecycleError::TransactionFailed {
-                stage: "LedgerCommit".to_string(),
-                message: format!("Ledger commit failed ({}): {}", status_note, e),
-            });
-        }
+            let _ = std::fs::remove_file(self.tx_intent_path());
 
-        if had_existing_dir && backup_dir.exists() {
-            if let Err(e) = std::fs::remove_dir_all(&backup_dir) {
-                eprintln!(
-                    "Warning: skill installed and ledger committed, but failed to clean up backup '{}': {}",
-                    backup_dir.display(),
-                    e
-                );
-            }
-        }
+            Ok(record)
+        })?;
 
         Ok(record)
     }
