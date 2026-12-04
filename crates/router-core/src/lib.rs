@@ -473,8 +473,12 @@ impl SkillRouter {
         }
 
         let mode = if opts.use_neural && provider_box.is_some() {
-            RetrievalMode::HybridCalibrated {
-                neural_weight: opts.neural_weight,
+            if (opts.neural_weight - 1.0).abs() < 1e-6 {
+                RetrievalMode::HybridLexicalAndNeural { neural_weight: 1.0 }
+            } else {
+                RetrievalMode::HybridCalibrated {
+                    neural_weight: opts.neural_weight,
+                }
             }
         } else if opts.use_ngram {
             RetrievalMode::HybridLexicalAndNgram
@@ -532,7 +536,7 @@ impl Default for EnterpriseSearchOptions {
             candidate_limit: 200,
             use_neural: false,
             use_ngram: false,
-            neural_weight: 0.35,
+            neural_weight: 1.0,
             filter: CatalogFilter::default(),
         }
     }

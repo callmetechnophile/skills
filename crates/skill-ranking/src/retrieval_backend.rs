@@ -96,6 +96,8 @@ impl<'a> RetrievalBackend for HybridRetrievalBackend<'a> {
                                 format!("hybrid-rrf({})", provider.model_id())
                             } else if is_cal {
                                 format!("hybrid-calibrated({})", provider.model_id())
+                            } else if (w - 1.0).abs() < 1e-6 {
+                                format!("neural-only({})", provider.model_id())
                             } else {
                                 format!("hybrid-bm25-neural({})", provider.model_id())
                             };
