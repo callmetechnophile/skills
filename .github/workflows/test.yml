@@ -153,8 +153,9 @@ jobs:
 
       - name: Run Offline ONNX Integration Tests Inside Isolated Linux Network Namespace
         run: |
-          TEST_BIN=$(find target/debug/deps -maxdepth 1 -type f -executable -name "offline_onnx_integration-*" | head -n 1)
+          TEST_BIN=$(find target/debug -type f -executable -name "offline_onnx_integration*" | head -n 1)
           echo "Test binary: $TEST_BIN"
+          test -n "$TEST_BIN"
           RUN_CMD="env ORT_DYLIB_PATH='$ORT_DYLIB_PATH' CARGO_BIN_EXE_skill-router='$(pwd)/target/release/skill-router' '$TEST_BIN' --nocapture && env ORT_DYLIB_PATH='$ORT_DYLIB_PATH' CARGO_BIN_EXE_skill-router='$(pwd)/target/release/skill-router' '$TEST_BIN' --ignored --nocapture"
           if unshare -r -n true 2>/dev/null; then
             echo "Using unprivileged user+net namespace (unshare -r -n)"
