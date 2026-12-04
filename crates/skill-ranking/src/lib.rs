@@ -12,7 +12,7 @@ pub use embedding_provider::OnnxEmbeddingProvider;
 pub use embedding_provider::{
     cosine_similarity_unit, validate_and_normalize_embedding, EmbeddingError, EmbeddingProvider,
     ModelManager, ModelManifest, TokenizedInput, WordPieceTokenizer, DEFAULT_EMBEDDING_DIMS,
-    DEFAULT_MODEL_ID, MAX_BATCH_SIZE, MAX_INPUT_BYTES, MAX_SEQ_LEN,
+    DEFAULT_INDEX_BATCH_SIZE, DEFAULT_MODEL_ID, MAX_BATCH_SIZE, MAX_INPUT_BYTES, MAX_SEQ_LEN,
 };
 pub use retrieval_backend::{
     HybridRetrievalBackend, RetrievalBackend, RetrievalMode, RetrievalResponse,

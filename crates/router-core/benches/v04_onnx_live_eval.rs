@@ -383,12 +383,14 @@ mod live_impl {
         0.0
     }
 
+    type EmbeddingCacheResult = (f64, f64, HashMap<String, Vec<f32>>);
+
     fn compute_and_cache_embeddings(
         store: &mut SqliteCatalogueStore,
         provider: &OnnxEmbeddingProvider,
         skills: &[SkillMetadata],
         model_id: &str,
-    ) -> Result<(f64, f64, HashMap<String, Vec<f32>>), String> {
+    ) -> Result<EmbeddingCacheResult, String> {
         let ids: Vec<String> = skills.iter().map(|s| s.id.clone()).collect();
         let existing = store
             .get_embeddings_for_ids(&ids, model_id)
@@ -413,7 +415,7 @@ mod live_impl {
                 let vecs = provider
                     .embed_batch(&text_refs)
                     .map_err(|e| format!("embed_batch failed: {}", e))?;
-                for (skill, vec) in chunk.iter().zip(vecs.into_iter()) {
+                for (skill, vec) in chunk.iter().zip(vecs) {
                     records.push(StoredEmbedding {
                         skill_id: skill.id.clone(),
                         model_id: model_id.to_string(),

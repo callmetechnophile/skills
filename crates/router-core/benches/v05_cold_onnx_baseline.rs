@@ -5,7 +5,8 @@ mod impl_cold {
     use serde::Serialize;
     use skill_discovery::SqliteCatalogueStore;
     use skill_ranking::{
-        EmbeddingProvider, ModelManager, OnnxEmbeddingProvider, MAX_BATCH_SIZE, MAX_SEQ_LEN,
+        EmbeddingProvider, ModelManager, OnnxEmbeddingProvider, DEFAULT_INDEX_BATCH_SIZE,
+        MAX_SEQ_LEN,
     };
     use skill_registry::{CatalogueStore, LocalRegistry, StoredEmbedding};
     use std::fs;
@@ -168,16 +169,16 @@ mod impl_cold {
 
         let t_emb = Instant::now();
         let dims = provider.dimensions();
-        let mut records: Vec<StoredEmbedding> = Vec::with_capacity(skills.len());
-        for chunk in skills.chunks(MAX_BATCH_SIZE) {
+        for chunk in skills.chunks(DEFAULT_INDEX_BATCH_SIZE) {
             let texts: Vec<String> = chunk
                 .iter()
                 .map(|s| format!("{} {}", s.name, s.description))
                 .collect();
             let refs: Vec<&str> = texts.iter().map(|t| t.as_str()).collect();
             let vecs = provider.embed_batch(&refs).expect("embed_batch");
-            for (sk, vec) in chunk.iter().zip(vecs.into_iter()) {
-                records.push(StoredEmbedding {
+            let mut chunk_records: Vec<StoredEmbedding> = Vec::with_capacity(vecs.len());
+            for (sk, vec) in chunk.iter().zip(vecs) {
+                chunk_records.push(StoredEmbedding {
                     skill_id: sk.id.clone(),
                     model_id: manifest.model_id.clone(),
                     dims,
@@ -185,10 +186,10 @@ mod impl_cold {
                     content_sha256: String::new(),
                 });
             }
+            store
+                .upsert_embeddings_batch(&chunk_records)
+                .expect("upsert embeddings chunk");
         }
-        store
-            .upsert_embeddings_batch(&records)
-            .expect("upsert embeddings");
         let cold_embedding_compute_ms = t_emb.elapsed().as_secs_f64() * 1000.0;
         let batch_throughput_texts_per_sec =
             catalogue_size as f64 / (cold_embedding_compute_ms / 1000.0).max(1e-6);
@@ -217,7 +218,7 @@ mod impl_cold {
             model_sha256: manifest.sha256,
             vocab_sha256: manifest.vocab_sha256,
             ort_version: "ort-2.0.0-rc.15 (onnxruntime-1.29.0)".to_string(),
-            batch_size: MAX_BATCH_SIZE,
+            batch_size: DEFAULT_INDEX_BATCH_SIZE,
             max_seq_len: MAX_SEQ_LEN,
             catalogue_size,
             cache_state: "clean-cold-cache".to_string(),

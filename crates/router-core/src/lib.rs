@@ -423,8 +423,7 @@ impl SkillRouter {
                             .filter(|c| !cached_embeddings.contains_key(&c.id))
                             .collect();
                         if !missing.is_empty() {
-                            let mut to_persist = Vec::new();
-                            for chunk in missing.chunks(skill_ranking::MAX_BATCH_SIZE) {
+                            for chunk in missing.chunks(skill_ranking::DEFAULT_INDEX_BATCH_SIZE) {
                                 let texts: Vec<String> = chunk
                                     .iter()
                                     .map(|c| {
@@ -433,11 +432,11 @@ impl SkillRouter {
                                     .collect();
                                 let refs: Vec<&str> = texts.iter().map(|s| s.as_str()).collect();
                                 if let Ok(vecs) = prov.embed_batch(&refs) {
-                                    for ((sk, txt), vec) in
-                                        chunk.iter().zip(texts.iter()).zip(vecs.into_iter())
+                                    let mut chunk_persist = Vec::with_capacity(vecs.len());
+                                    for ((sk, txt), vec) in chunk.iter().zip(texts.iter()).zip(vecs)
                                     {
                                         cached_embeddings.insert(sk.id.clone(), vec.clone());
-                                        to_persist.push(skill_registry::StoredEmbedding {
+                                        chunk_persist.push(skill_registry::StoredEmbedding {
                                             skill_id: sk.id.clone(),
                                             model_id: prov.model_id().to_string(),
                                             dims: prov.dimensions(),
@@ -445,10 +444,10 @@ impl SkillRouter {
                                             content_sha256: skill_registry::compute_sha256(txt),
                                         });
                                     }
+                                    if !chunk_persist.is_empty() {
+                                        let _ = store.upsert_embeddings_batch(&chunk_persist);
+                                    }
                                 }
-                            }
-                            if !to_persist.is_empty() {
-                                let _ = store.upsert_embeddings_batch(&to_persist);
                             }
                         }
                         provider_box = Some(Box::new(prov));

@@ -53,3 +53,23 @@
   - `docs/release/v0.5/V0.5_ACCEPTANCE_CRITERIA.md`
 - **Tests executed:** `cargo +stable-x86_64-pc-windows-gnu test -p skill-lifecycle` (`13/13` unit tests, `1/1` 4-process concurrency test, `3/3` M1 durability/crash/timeout/kill tests).
 - **Next task:** `V0.5-M2-BOUNDED-RSS` — reduce cold 3,242-skill ONNX indexing peak RSS from `1,114.5 MB` to `<= 512 MB` via dynamic batch sequence padding + bounded batch size + streaming SQLite upserts.
+
+---
+
+## Iteration 3 — M2 Bounded Cold ONNX Indexing (`2026-12-04`)
+
+- **Task:** `V0.5-M2-BOUNDED-RSS`
+- **Status:** **PASS**
+- **Files modified/created:**
+  - `crates/skill-ranking/src/embedding_provider.rs` (`DEFAULT_INDEX_BATCH_SIZE = 16`, dynamic per-batch `seq_len`, `test_dynamic_seq_len_batch_matches_single_embedding`)
+  - `crates/skill-ranking/src/lib.rs` (re-export `DEFAULT_INDEX_BATCH_SIZE`)
+  - `crates/router-core/src/lib.rs` (chunked embedding & streaming SQLite persistence)
+  - `crates/router-core/benches/v05_cold_onnx_baseline.rs` (bounded `DEFAULT_INDEX_BATCH_SIZE = 16` + streaming upserts)
+  - `docs/release/v0.5/evidence/m2-cold-onnx-bounded.json`
+  - `docs/release/v0.5/evidence/m2-comparison.md`
+  - `docs/release/v0.5/V0.5_ACCEPTANCE_CRITERIA.md` (`V0.5-AC-05` -> `PASS`)
+- **Measurements & Verification:**
+  - `v05_cold_onnx_baseline --enforce-live --out m2-cold-onnx-bounded.json`: `peak_rss_mb = 224.97 MB` (down `-79.8%` from `1,114.54 MB`, well under `<= 512 MB`), `cold_embedding_compute_ms = 79,412.9 ms` (`40.82 texts/s`, `5.37x` faster than M0).
+  - `test_dynamic_seq_len_batch_matches_single_embedding`: `PASS` (`max_diff < 1e-5` vs `embed_one`).
+  - `v04_onnx_live_eval --enforce-live`: `real-repo:3242:eval` `neural_only` `MRR@10=0.735`, `Rec@10=0.817`, `nDCG@10=0.710` (zero retrieval regression).
+- **Next task:** `V0.5-M3-RETRIEVAL-EVAL` — create `benchmarks/v0.5/real_queries_v3.json` (`90`+ verified queries, `tune`/`eval` split, fixed SHA-256) and `benchmarks/v0.5/review_protocol.md`, and run per-query + uncertainty retrieval evaluation.
