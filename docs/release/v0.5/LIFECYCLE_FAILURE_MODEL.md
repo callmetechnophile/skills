@@ -1,0 +1,69 @@
+# V0.5 Lifecycle Failure Model
+
+**Status:** Initial model for review; not yet validated by fault-injection tests.
+
+## Actors
+
+- Process A / Process B: independent CLI processes using the same installation root and ledger path.
+- Filesystem: skill directories, staging directories, backup directories, and ledger temporary files.
+- Ledger: `.installed-skills.json`.
+- Upstream: GitHub content source; upstream operations occur before local commit and are not part of the local consistency boundary.
+
+## Current install/replace sequence
+
+1. Resolve immutable upstream commit and exact directory.
+2. Download, validate, scan, and hash content.
+3. Write staged files and verify staged directory hash.
+4. If destination exists, rename destination to backup.
+5. Rename staging directory to destination.
+6. Read ledger, validate expected previous hash, update record, and atomically replace ledger file.
+7. Remove backup directory.
+
+The source attempts rollback when step 6 returns an error. A process crash does not execute that rollback code.
+
+## Crash-point matrix
+
+| Crash point | Possible on-disk state | Required restart behavior |
+|---|---|---|
+| Before staging | Existing install and ledger unchanged | No action |
+| During staging write | Partial staging directory; old destination intact | Detect and quarantine/remove stale staging safely |
+| After staging verified, before backup rename | Complete staging; old destination intact | Revalidate staging or discard it |
+| After destination → backup | Backup exists; destination absent; ledger still old | Restore backup unless a durable transaction record proves a later commit |
+| After staging → destination, before ledger commit | New destination; ledger still old; backup may exist | Reconcile using hashes and transaction intent; never silently bless unverified content |
+| During ledger temp write | Old ledger plus partial temp file | Ignore/quarantine incomplete temp; preserve old ledger |
+| After ledger temp fsync, before rename | Old ledger plus complete temp file | Use explicit transaction protocol; do not guess whether temp should commit |
+| After ledger rename, before directory fsync | New ledger visible, rename durability after power loss not proven | Durability guarantee must account for parent-directory sync and platform semantics |
+| After ledger commit, before backup cleanup | New destination and ledger; stale backup | Verify committed hash, then garbage-collect backup safely |
+| During rollback | Destination/backup state may be partial | Recovery must be idempotent and preserve all recoverable copies |
+
+## Concurrency hazards
+
+- Two independent `record_installation` operations can read the same generation and overwrite each other's additions.
+- Two independent removals/updates can lose unrelated changes.
+- The expected prior content hash check in installation is not protected by a lock spanning read, validation, and write.
+- Two installs of the same skill can interleave directory renames and ledger updates.
+- Verification can hash a directory while another process replaces it.
+
+## Required protocol properties
+
+1. Lock identity must be stable across processes and based on the canonical ledger/root location.
+2. Lock acquisition must be bounded or cancellable; failure must not silently continue without coordination.
+3. Every ledger mutation must hold the same lock from read through durable commit.
+4. Install/replace must use a durable transaction intent/manifest so restart can distinguish pre-commit and post-commit states.
+5. Recovery must be idempotent and preserve the old or new verified directory; ambiguous states must be quarantined, not guessed.
+6. Parent-directory durability and atomic rename semantics must be specified separately for Linux, macOS, and Windows.
+7. No design may claim a true atomic transaction spanning arbitrary filesystem directory replacement and JSON ledger persistence. The target is a serialized, recoverable protocol with explicit states.
+
+## Fault-injection test plan
+
+- Spawn independent processes that concurrently add different skill records; assert both survive.
+- Concurrently update/remove the same skill; assert serialization or deterministic conflict.
+- Terminate a child process at every crash point above; restart and assert invariants.
+- Re-run recovery multiple times; assert idempotence.
+- Hold the lock in one process; assert a second process blocks or returns a bounded lock-timeout error.
+- Run verification concurrently with replacement; assert stable snapshot or explicit conflict behavior.
+- Repeat on Linux, macOS, and Windows CI.
+
+## Out of scope for this failure model
+
+SQLite catalogue WAL concurrency is a separate subsystem and is not evidence that the JSON lifecycle ledger is cross-process safe.
