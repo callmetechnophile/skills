@@ -473,7 +473,7 @@ impl SkillRouter {
         }
 
         let mode = if opts.use_neural && provider_box.is_some() {
-            RetrievalMode::HybridLexicalAndNeural {
+            RetrievalMode::HybridCalibrated {
                 neural_weight: opts.neural_weight,
             }
         } else if opts.use_ngram {
