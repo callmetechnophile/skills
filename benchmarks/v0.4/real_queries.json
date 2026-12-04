@@ -1,115 +1,78 @@
 {
-  "schema_version": "1.0",
-  "dataset_type": "real-repo-skills-v1",
-  "description": "12 real-world developer queries mapped to verified skill IDs in skills/community and skills/core",
+  "schema_version": "2.0",
+  "dataset_type": "real-repo-skills-provisional-v2",
+  "review_status": "provisional-author-curated",
+  "rubric": {
+    "2": "Primary/authoritative skill directly addressing the query domain and task",
+    "1": "Supporting or closely related skill applicable to the query",
+    "0": "Irrelevant skill"
+  },
+  "description": "64 real-world developer queries (42 tune, 22 held-out eval) mapped to verified skill IDs in skills/community and skills/core. Includes exact-match, semantic/paraphrase, underspecified, multi-skill, and negative (no-relevant-skill) queries.",
   "queries": [
-    {
-      "id": "rq01",
-      "domain": "rust",
-      "query": "rust async tokio concurrency patterns",
-      "relevant": {
-        "rust-async-patterns": 2,
-        "rust-pro": 2
-      }
-    },
-    {
-      "id": "rq02",
-      "domain": "postgres",
-      "query": "postgresql query optimization indexing performance",
-      "relevant": {
-        "postgres-best-practices": 2,
-        "postgresql-optimization": 2,
-        "neon-postgres": 1
-      }
-    },
-    {
-      "id": "rq03",
-      "domain": "react",
-      "query": "react component patterns typescript hooks best practices",
-      "relevant": {
-        "react-best-practices": 2,
-        "react-patterns": 2
-      }
-    },
-    {
-      "id": "rq04",
-      "domain": "docker",
-      "query": "docker container image compose multi-container",
-      "relevant": {
-        "docker-management": 2,
-        "docker-compose": 2
-      }
-    },
-    {
-      "id": "rq05",
-      "domain": "kubernetes",
-      "query": "kubernetes cluster workload deployment helm charts",
-      "relevant": {
-        "kubernetes-ops": 2,
-        "helm-charts": 2
-      }
-    },
-    {
-      "id": "rq06",
-      "domain": "security",
-      "query": "oauth jwt authentication vulnerability hunting",
-      "relevant": {
-        "hunt-oauth": 2,
-        "hunt-jwt-crypto": 2
-      }
-    },
-    {
-      "id": "rq07",
-      "domain": "graphql",
-      "query": "graphql schema design api architecture",
-      "relevant": {
-        "graphql-architect": 2,
-        "graphql": 2
-      }
-    },
-    {
-      "id": "rq08",
-      "domain": "python",
-      "query": "python fastapi backend api development",
-      "relevant": {
-        "fastapi-pro": 2,
-        "python-fastapi-development": 2
-      }
-    },
-    {
-      "id": "rq09",
-      "domain": "terraform",
-      "query": "terraform aws infrastructure as code",
-      "relevant": {
-        "terraform-skill": 2,
-        "terraform-aws": 2
-      }
-    },
-    {
-      "id": "rq10",
-      "domain": "testing",
-      "query": "playwright browser end to end testing",
-      "relevant": {
-        "playwright-skill": 2,
-        "e2e-testing-patterns": 2
-      }
-    },
-    {
-      "id": "rq11",
-      "domain": "routing",
-      "query": "automatic skill router task triage",
-      "relevant": {
-        "automatic-skill-router": 2,
-        "sort-the-issue": 2
-      }
-    },
-    {
-      "id": "rq12",
-      "domain": "docs",
-      "query": "collaborative technical documentation coauthoring",
-      "relevant": {
-        "doc-coauthoring": 2
-      }
-    }
+    { "id": "t01", "split": "tune", "domain": "rust", "formulation": "exact", "query": "rust async tokio concurrency patterns", "relevant": { "rust-async-patterns": 2, "rust-pro": 2 } },
+    { "id": "t02", "split": "tune", "domain": "rust", "formulation": "semantic", "query": "systems programming lifetimes ownership safe memory", "relevant": { "rust-pro": 2, "systems-programming-rust-project": 2 } },
+    { "id": "t03", "split": "tune", "domain": "rust", "formulation": "exact", "query": "azure cosmos db sdk in rust", "relevant": { "azure-cosmos-rust": 2 } },
+    { "id": "t04", "split": "tune", "domain": "rust", "formulation": "underspecified", "query": "cargo crate project architecture", "relevant": { "systems-programming-rust-project": 2, "rust-pro": 1 } },
+    { "id": "t05", "split": "tune", "domain": "python", "formulation": "exact", "query": "python fastapi backend api development", "relevant": { "fastapi-pro": 2, "python-fastapi-development": 2, "fastapi-templates": 1 } },
+    { "id": "t06", "split": "tune", "domain": "python", "formulation": "semantic", "query": "avoiding common python pitfalls and bad idioms", "relevant": { "python-anti-patterns": 2, "python": 1 } },
+    { "id": "t07", "split": "tune", "domain": "python", "formulation": "exact", "query": "async python asyncio patterns", "relevant": { "async-python-patterns": 2, "python": 1 } },
+    { "id": "t08", "split": "tune", "domain": "python", "formulation": "exact", "query": "fastapi router endpoint templates", "relevant": { "fastapi-router-py": 2, "fastapi-templates": 2, "fastapi-pro": 1 } },
+    { "id": "t09", "split": "tune", "domain": "databases", "formulation": "exact", "query": "postgresql query optimization indexing performance", "relevant": { "postgres-best-practices": 2, "postgresql-optimization": 2, "postgresql": 1 } },
+    { "id": "t10", "split": "tune", "domain": "databases", "formulation": "semantic", "query": "relational schema table design and psql cli", "relevant": { "postgresql-table-design": 2, "postgresql-cli": 2, "postgresql": 1 } },
+    { "id": "t11", "split": "tune", "domain": "databases", "formulation": "exact", "query": "serverless neon postgres database branching", "relevant": { "neon-postgres": 2, "neon-postgres-branches": 2 } },
+    { "id": "t12", "split": "tune", "domain": "databases", "formulation": "exact", "query": "redis caching cli upstash", "relevant": { "redis": 2, "redis-cli": 2, "upstash-redis": 1 } },
+    { "id": "t13", "split": "tune", "domain": "cloud", "formulation": "exact", "query": "terraform aws infrastructure as code", "relevant": { "terraform-skill": 2, "terraform-aws": 2, "terraform-aws-modules": 1 } },
+    { "id": "t14", "split": "tune", "domain": "cloud", "formulation": "exact", "query": "terraform azure and gcp provisioning", "relevant": { "terraform-azure": 2, "terraform-gcp": 2, "terraform-infrastructure": 1 } },
+    { "id": "t15", "split": "tune", "domain": "cloud", "formulation": "semantic", "query": "reduce unused aws cloud spending and audit trail", "relevant": { "aws-cost-cleanup": 2, "aws-cost-operations": 2, "aws-cloudtrail": 1 } },
+    { "id": "t16", "split": "tune", "domain": "cloud", "formulation": "exact", "query": "aws cdk cloud development kit", "relevant": { "aws-cdk-development": 2 } },
+    { "id": "t17", "split": "tune", "domain": "containers", "formulation": "exact", "query": "docker container image compose multi-container", "relevant": { "docker-management": 2, "docker-compose": 2, "docker-expert": 1 } },
+    { "id": "t18", "split": "tune", "domain": "containers", "formulation": "exact", "query": "kubernetes cluster workload deployment helm charts", "relevant": { "kubernetes-ops": 2, "helm-charts": 2, "kubernetes-deployment": 1 } },
+    { "id": "t19", "split": "tune", "domain": "containers", "formulation": "semantic", "query": "hardening k8s cluster security and architecture", "relevant": { "kubernetes-hardening": 2, "kubernetes-architect": 2 } },
+    { "id": "t20", "split": "tune", "domain": "containers", "formulation": "exact", "query": "scaffold new helm chart package", "relevant": { "helm-chart-scaffolding": 2, "helm-charts": 1 } },
+    { "id": "t21", "split": "tune", "domain": "frontend", "formulation": "exact", "query": "react component patterns typescript hooks best practices", "relevant": { "react-best-practices": 2, "react-patterns": 2 } },
+    { "id": "t22", "split": "tune", "domain": "frontend", "formulation": "exact", "query": "nextjs app router best practices seo", "relevant": { "nextjs-app-router-patterns": 2, "nextjs-best-practices": 2, "nextjs-seo-indexing": 1 } },
+    { "id": "t23", "split": "tune", "domain": "frontend", "formulation": "semantic", "query": "advanced typescript generic type inference", "relevant": { "typescript-advanced-types": 2, "typescript-pro": 2, "typescript-expert": 1 } },
+    { "id": "t24", "split": "tune", "domain": "frontend", "formulation": "exact", "query": "nextjs supabase authentication integration", "relevant": { "nextjs-supabase-auth": 2 } },
+    { "id": "t25", "split": "tune", "domain": "security", "formulation": "exact", "query": "oauth jwt authentication vulnerability hunting", "relevant": { "hunt-oauth": 2, "hunt-jwt-crypto": 2 } },
+    { "id": "t26", "split": "tune", "domain": "security", "formulation": "exact", "query": "cross site scripting xss html injection", "relevant": { "hunt-xss": 2, "xss-html-injection": 2, "frontend-mobile-security-xss-scan": 1 } },
+    { "id": "t27", "split": "tune", "domain": "security", "formulation": "semantic", "query": "static and dynamic application security testing", "relevant": { "sast-scanning": 2, "dast-scanning": 2, "sast-configuration": 1 } },
+    { "id": "t28", "split": "tune", "domain": "security", "formulation": "underspecified", "query": "security audit review checklist", "relevant": { "security-audit": 2, "security-auditor": 2, "security-audit-static": 1 } },
+    { "id": "t29", "split": "tune", "domain": "testing", "formulation": "exact", "query": "playwright browser end to end testing", "relevant": { "playwright-skill": 2, "e2e-testing-patterns": 2 } },
+    { "id": "t30", "split": "tune", "domain": "testing", "formulation": "semantic", "query": "red green refactor test driven development", "relevant": { "tdd-workflow": 2, "tdd": 2, "tdd-orchestrator": 1 } },
+    { "id": "t31", "split": "tune", "domain": "testing", "formulation": "exact", "query": "javascript unit testing jest vitest", "relevant": { "jest-skill": 2, "vitest-skill": 2 } },
+    { "id": "t32", "split": "tune", "domain": "testing", "formulation": "exact", "query": "python pytest test suite", "relevant": { "pytest-skill": 2 } },
+    { "id": "t33", "split": "tune", "domain": "ai-ml", "formulation": "exact", "query": "retrieval augmented generation rag pipeline", "relevant": { "rag-engineer": 2, "rag-implementation": 2, "rag-infrastructure": 1 } },
+    { "id": "t34", "split": "tune", "domain": "ai-ml", "formulation": "semantic", "query": "fine tuning open source language models lora", "relevant": { "finetune-llm": 2, "finetuning-method-selection": 2, "unsloth-finetuning": 1 } },
+    { "id": "t35", "split": "tune", "domain": "ai-ml", "formulation": "exact", "query": "llm application patterns and prompt security", "relevant": { "llm-app-patterns": 2, "hunt-llm-ai": 1 } },
+    { "id": "t36", "split": "tune", "domain": "ai-ml", "formulation": "exact", "query": "rag observability and evaluation", "relevant": { "rag-observability-evals": 2, "rag-engineer": 1 } },
+    { "id": "t37", "split": "tune", "domain": "tooling", "formulation": "exact", "query": "github actions ci cd workflow debugging", "relevant": { "github-actions": 2, "github-actions-debugger": 2, "github-actions-advanced": 1 } },
+    { "id": "t38", "split": "tune", "domain": "tooling", "formulation": "semantic", "query": "pull request review commit message git hooks", "relevant": { "git-pr-review": 2, "git-commit-message": 2, "git-hooks-automation": 1 } },
+    { "id": "t39", "split": "tune", "domain": "tooling", "formulation": "exact", "query": "prometheus grafana metrics dashboards", "relevant": { "prometheus-grafana": 2, "grafana-dashboards": 2, "prometheus-configuration": 1 } },
+    { "id": "t40", "split": "tune", "domain": "tooling", "formulation": "exact", "query": "automatic skill router task triage", "relevant": { "automatic-skill-router": 2, "sort-the-issue": 2 } },
+    { "id": "t41", "split": "tune", "domain": "negative", "formulation": "no-relevant", "query": "baroque harpsichord temperament tuning instructions", "relevant": {} },
+    { "id": "t42", "split": "tune", "domain": "negative", "formulation": "no-relevant", "query": "sourdough bread starter hydration fermentation schedule", "relevant": {} },
+
+    { "id": "e01", "split": "eval", "domain": "rust", "formulation": "semantic", "query": "asynchronous runtime memory safety in rust", "relevant": { "rust-async-patterns": 2, "rust-pro": 2 } },
+    { "id": "e02", "split": "eval", "domain": "rust", "formulation": "exact", "query": "azure key vault secrets rust sdk", "relevant": { "azure-keyvault-keys-rust": 2, "azure-identity-rust": 1 } },
+    { "id": "e03", "split": "eval", "domain": "python", "formulation": "semantic", "query": "building typed python web services with fastapi", "relevant": { "fastapi-pro": 2, "python-fastapi-development": 2 } },
+    { "id": "e04", "split": "eval", "domain": "python", "formulation": "underspecified", "query": "python best practices", "relevant": { "python": 2, "python-anti-patterns": 1 } },
+    { "id": "e05", "split": "eval", "domain": "databases", "formulation": "semantic", "query": "tuning slow sql queries and indexes in postgres", "relevant": { "postgres-best-practices": 2, "postgresql-optimization": 2 } },
+    { "id": "e06", "split": "eval", "domain": "databases", "formulation": "exact", "query": "postgresql security hardening devsec", "relevant": { "postgresql-devsec": 2, "postgresql": 1 } },
+    { "id": "e07", "split": "eval", "domain": "cloud", "formulation": "semantic", "query": "reusable iac modules for amazon web services", "relevant": { "terraform-aws-modules": 2, "terraform-aws": 2, "terraform-module-library": 1 } },
+    { "id": "e08", "split": "eval", "domain": "cloud", "formulation": "exact", "query": "aws compliance and security audit", "relevant": { "aws-compliance-checker": 2, "aws-security-audit": 2 } },
+    { "id": "e09", "split": "eval", "domain": "containers", "formulation": "semantic", "query": "running gpu inference workloads on kubernetes", "relevant": { "gpu-kubernetes-operations": 2, "model-serving-kubernetes": 2 } },
+    { "id": "e10", "split": "eval", "domain": "containers", "formulation": "underspecified", "query": "dockerfile container optimization", "relevant": { "docker-expert": 2, "docker-management": 2 } },
+    { "id": "e11", "split": "eval", "domain": "frontend", "formulation": "semantic", "query": "modern react and nextjs fullstack architecture", "relevant": { "react-nextjs-development": 2, "nextjs-best-practices": 2, "react-best-practices": 1 } },
+    { "id": "e12", "split": "eval", "domain": "frontend", "formulation": "exact", "query": "functional programming in react with typescript", "relevant": { "fp-react": 2, "fp-ts-react": 2 } },
+    { "id": "e13", "split": "eval", "domain": "security", "formulation": "semantic", "query": "testing graphql apis for security flaws", "relevant": { "hunt-graphql": 2, "hunt-fintech-graphql": 1 } },
+    { "id": "e14", "split": "eval", "domain": "security", "formulation": "exact", "query": "nextjs web application vulnerability hunting", "relevant": { "hunt-nextjs": 2 } },
+    { "id": "e15", "split": "eval", "domain": "testing", "formulation": "semantic", "query": "browser automation testing in go or java", "relevant": { "go-playwright": 2, "playwright-java": 2 } },
+    { "id": "e16", "split": "eval", "domain": "testing", "formulation": "exact", "query": "spring boot test driven development", "relevant": { "springboot-tdd": 2, "tdd-workflow": 1 } },
+    { "id": "e17", "split": "eval", "domain": "ai-ml", "formulation": "semantic", "query": "vector database security in retrieval pipelines", "relevant": { "hunt-rag-vector": 2, "rag-infrastructure": 1 } },
+    { "id": "e18", "split": "eval", "domain": "ai-ml", "formulation": "underspecified", "query": "llm finetuning", "relevant": { "finetune-llm": 2, "finetuning-method-selection": 2, "unsloth-finetuning": 1 } },
+    { "id": "e19", "split": "eval", "domain": "tooling", "formulation": "semantic", "query": "collaborative technical documentation coauthoring", "relevant": { "doc-coauthoring": 2 } },
+    { "id": "e20", "split": "eval", "domain": "tooling", "formulation": "exact", "query": "advanced git branching rebase workflows", "relevant": { "git-advanced-workflows": 2, "git-pr-workflows-git-workflow": 1 } },
+    { "id": "e21", "split": "eval", "domain": "negative", "formulation": "no-relevant", "query": "organic tomato blight fungicide spraying calendar", "relevant": {} },
+    { "id": "e22", "split": "eval", "domain": "negative", "formulation": "no-relevant", "query": "cello bow rosin application and string tension", "relevant": {} }
   ]
 }

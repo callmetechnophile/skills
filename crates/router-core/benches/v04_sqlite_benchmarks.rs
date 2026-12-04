@@ -346,20 +346,31 @@ fn main() {
             ..Default::default()
         };
 
+        // Warm-up query to separate cold SQLite page-cache load from steady-state latency
+        if let Some(first_q) = dataset.queries.first() {
+            let _ = router.search_catalogue(&first_q.query, &opts);
+        }
+
         let mut lats = Vec::new();
         let (mut mrr_sum, mut rec_sum, mut ndcg_sum) = (0.0, 0.0, 0.0);
-        for q in &dataset.queries {
-            let t0 = Instant::now();
-            let res = router
-                .search_catalogue(&q.query, &opts)
-                .expect("search_catalogue");
-            lats.push(t0.elapsed().as_secs_f64() * 1000.0);
+        let repeats = 3usize;
+        for rep in 0..repeats {
+            for q in &dataset.queries {
+                let t0 = Instant::now();
+                let res = router
+                    .search_catalogue(&q.query, &opts)
+                    .expect("search_catalogue");
+                lats.push(t0.elapsed().as_secs_f64() * 1000.0);
 
-            let top_ids: Vec<String> = res.results.iter().map(|r| r.skill.id.clone()).collect();
-            let (m, r, n) = eval_metrics(&top_ids, &q.relevant);
-            mrr_sum += m;
-            rec_sum += r;
-            ndcg_sum += n;
+                if rep == 0 {
+                    let top_ids: Vec<String> =
+                        res.results.iter().map(|r| r.skill.id.clone()).collect();
+                    let (m, r, n) = eval_metrics(&top_ids, &q.relevant);
+                    mrr_sum += m;
+                    rec_sum += r;
+                    ndcg_sum += n;
+                }
+            }
         }
         lats.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
 

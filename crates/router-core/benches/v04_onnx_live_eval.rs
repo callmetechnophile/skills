@@ -32,6 +32,8 @@ mod live_impl {
     struct ModeMetrics {
         mode: String,
         query_count: usize,
+        positive_query_count: usize,
+        negative_query_count: usize,
         mrr_at_10: f64,
         recall_at_10: f64,
         ndcg_at_10: f64,
@@ -59,8 +61,22 @@ mod live_impl {
         arch: String,
         model_id: String,
         model_revision: String,
+        model_license: String,
+        model_file: String,
+        vocab_file: String,
+        model_bytes: u64,
+        vocab_bytes: u64,
         model_sha256: String,
+        vocab_sha256: String,
         embedding_dimensions: usize,
+        tokenizer_type: String,
+        max_seq_len: usize,
+        pooling: String,
+        normalize_l2: bool,
+        execution_provider: String,
+        ort_version: String,
+        real_dataset_version: String,
+        real_dataset_sha256: String,
         model_verify_and_init_ms: f64,
         peak_rss_mb: f64,
         datasets: Vec<DatasetEvalReport>,
@@ -366,35 +382,47 @@ mod live_impl {
         skills: &[SkillMetadata],
         model_id: &str,
     ) -> Result<(f64, f64, HashMap<String, Vec<f32>>), String> {
+        let ids: Vec<String> = skills.iter().map(|s| s.id.clone()).collect();
+        let existing = store
+            .get_embeddings_for_ids(&ids, model_id)
+            .map_err(|e| format!("get_embeddings_for_ids failed: {}", e))?;
+        let existing_ids: std::collections::HashSet<String> =
+            existing.into_iter().map(|e| e.skill_id).collect();
+        let missing: Vec<&SkillMetadata> = skills
+            .iter()
+            .filter(|s| !existing_ids.contains(&s.id))
+            .collect();
+
         let t_comp = Instant::now();
         let dims = provider.dimensions();
-        let mut records: Vec<StoredEmbedding> = Vec::with_capacity(skills.len());
-        for chunk in skills.chunks(MAX_BATCH_SIZE) {
-            let texts: Vec<String> = chunk
-                .iter()
-                .map(|s| format!("{} {}", s.name, s.description))
-                .collect();
-            let text_refs: Vec<&str> = texts.iter().map(|t| t.as_str()).collect();
-            let vecs = provider
-                .embed_batch(&text_refs)
-                .map_err(|e| format!("embed_batch failed: {}", e))?;
-            for (skill, vec) in chunk.iter().zip(vecs.into_iter()) {
-                records.push(StoredEmbedding {
-                    skill_id: skill.id.clone(),
-                    model_id: model_id.to_string(),
-                    dims,
-                    vector: vec,
-                    content_sha256: String::new(),
-                });
+        if !missing.is_empty() {
+            let mut records: Vec<StoredEmbedding> = Vec::with_capacity(missing.len());
+            for chunk in missing.chunks(MAX_BATCH_SIZE) {
+                let texts: Vec<String> = chunk
+                    .iter()
+                    .map(|s| format!("{} {}", s.name, s.description))
+                    .collect();
+                let text_refs: Vec<&str> = texts.iter().map(|t| t.as_str()).collect();
+                let vecs = provider
+                    .embed_batch(&text_refs)
+                    .map_err(|e| format!("embed_batch failed: {}", e))?;
+                for (skill, vec) in chunk.iter().zip(vecs.into_iter()) {
+                    records.push(StoredEmbedding {
+                        skill_id: skill.id.clone(),
+                        model_id: model_id.to_string(),
+                        dims,
+                        vector: vec,
+                        content_sha256: String::new(),
+                    });
+                }
             }
+            store
+                .upsert_embeddings_batch(&records)
+                .map_err(|e| format!("upsert_embeddings_batch failed: {}", e))?;
         }
-        store
-            .upsert_embeddings_batch(&records)
-            .map_err(|e| format!("upsert_embeddings_batch failed: {}", e))?;
         let embedding_compute_ms = t_comp.elapsed().as_secs_f64() * 1000.0;
 
         let t_read = Instant::now();
-        let ids: Vec<String> = skills.iter().map(|s| s.id.clone()).collect();
         let stored = store
             .get_embeddings_for_ids(&ids, model_id)
             .map_err(|e| format!("get_embeddings_for_ids failed: {}", e))?;
@@ -419,30 +447,72 @@ mod live_impl {
                 RetrievalMode::HybridLexicalAndNeural { neural_weight: 1.0 },
             ),
             (
-                "hybrid_w035",
+                "legacy_hybrid_w035",
                 RetrievalMode::HybridLexicalAndNeural {
                     neural_weight: 0.35,
                 },
             ),
             (
-                "hybrid_w050",
+                "legacy_hybrid_w050",
                 RetrievalMode::HybridLexicalAndNeural {
                     neural_weight: 0.50,
+                },
+            ),
+            (
+                "rrf_w050",
+                RetrievalMode::HybridRrf {
+                    neural_weight: 0.50,
+                    rrf_k: 60.0,
+                },
+            ),
+            (
+                "rrf_w065",
+                RetrievalMode::HybridRrf {
+                    neural_weight: 0.65,
+                    rrf_k: 60.0,
+                },
+            ),
+            (
+                "calibrated_w050",
+                RetrievalMode::HybridCalibrated {
+                    neural_weight: 0.50,
+                },
+            ),
+            (
+                "calibrated_w065",
+                RetrievalMode::HybridCalibrated {
+                    neural_weight: 0.65,
                 },
             ),
         ];
 
         let mut results = Vec::with_capacity(modes.len());
-        let qn = queries.len().max(1) as f64;
+        let pos_count = queries.iter().filter(|q| !q.relevant.is_empty()).count();
+        let neg_count = queries.len().saturating_sub(pos_count);
+        let qn = pos_count.max(1) as f64;
 
         for (label, mode) in modes {
+            let uses_neural = matches!(
+                mode,
+                RetrievalMode::HybridLexicalAndNeural { .. }
+                    | RetrievalMode::HybridRrf { .. }
+                    | RetrievalMode::HybridCalibrated { .. }
+            );
             let backend = HybridRetrievalBackend {
                 mode,
-                neural_provider: match mode {
-                    RetrievalMode::HybridLexicalAndNeural { .. } => Some(provider),
-                    _ => None,
-                },
+                neural_provider: if uses_neural { Some(provider) } else { None },
             };
+
+            // Warm-up run (not included in P50/P95/P99)
+            if let Some(first_q) = queries.first() {
+                let _ = backend.search(
+                    &first_q.query,
+                    candidates,
+                    cached_embeddings,
+                    "antigravity",
+                    10,
+                );
+            }
 
             let mut lats = Vec::with_capacity(queries.len());
             let (mut sum_mrr, mut sum_rec, mut sum_ndcg) = (0.0, 0.0, 0.0);
@@ -452,26 +522,29 @@ mod live_impl {
                 let resp = backend
                     .search(&q.query, candidates, cached_embeddings, "antigravity", 10)
                     .map_err(|e| format!("backend.search({}) failed: {}", label, e))?;
-                if matches!(mode, RetrievalMode::HybridLexicalAndNeural { .. })
-                    && resp.fallback_used
-                {
+                if uses_neural && resp.fallback_used {
                     return Err(format!(
                         "Unexpected fallback in live ONNX mode {}: {:?}",
                         label, resp.fallback_reason
                     ));
                 }
                 lats.push(t0.elapsed().as_secs_f64() * 1000.0);
-                let top_ids: Vec<String> = resp.ranked.iter().map(|r| r.skill.id.clone()).collect();
-                let (m, r, n) = eval_metrics(&top_ids, &q.relevant);
-                sum_mrr += m;
-                sum_rec += r;
-                sum_ndcg += n;
+                if !q.relevant.is_empty() {
+                    let top_ids: Vec<String> =
+                        resp.ranked.iter().map(|r| r.skill.id.clone()).collect();
+                    let (m, r, n) = eval_metrics(&top_ids, &q.relevant);
+                    sum_mrr += m;
+                    sum_rec += r;
+                    sum_ndcg += n;
+                }
             }
             lats.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
 
             results.push(ModeMetrics {
                 mode: label.to_string(),
                 query_count: queries.len(),
+                positive_query_count: pos_count,
+                negative_query_count: neg_count,
                 mrr_at_10: sum_mrr / qn,
                 recall_at_10: sum_rec / qn,
                 ndcg_at_10: sum_ndcg / qn,
@@ -585,15 +658,17 @@ mod live_impl {
             });
         }
 
-        // 2. Real repository skills dataset
-        let real_raw = fs::read_to_string(root.join("benchmarks/v0.4/real_queries.json"))
-            .expect("read benchmarks/v0.4/real_queries.json");
+        // 2. Real repository skills dataset (tune and eval splits separately)
+        let real_path = root.join("benchmarks/v0.4/real_queries.json");
+        let real_raw =
+            fs::read_to_string(&real_path).expect("read benchmarks/v0.4/real_queries.json");
+        let real_dataset_sha256 = ModelManager::sha256_file(&real_path).unwrap_or_default();
         let real_ds: QueryDataset =
             serde_json::from_str(&real_raw).expect("parse real_queries.json");
         let local_reg = LocalRegistry::new(&root);
         let real_skills = local_reg.get_all_skills();
-        let real_db = temp_dir.join("real_eval.db");
-        let mut real_store = SqliteCatalogueStore::open(&real_db).expect("open real db");
+        let real_db = root.join(".skill-router").join("eval-cache.db");
+        let mut real_store = SqliteCatalogueStore::open(&real_db).expect("open real cache db");
         let t_real_idx = Instant::now();
         real_store
             .upsert_batch(&real_skills)
@@ -601,7 +676,7 @@ mod live_impl {
         let real_idx_ms = t_real_idx.elapsed().as_secs_f64() * 1000.0;
         let real_candidates = real_skills;
         println!(
-            "Computing live ONNX embeddings for {} real repository skills...",
+            "Loading/computing live ONNX embeddings for {} real repository skills...",
             real_candidates.len()
         );
         let (real_emb_ms, real_read_ms, real_cache) = compute_and_cache_embeddings(
@@ -612,48 +687,68 @@ mod live_impl {
         )
         .expect("compute real embeddings");
         println!(
-            "Embedded {} real skills in {:.1} ms; SQLite cache read in {:.1} ms",
-            real_candidates.len(),
-            real_emb_ms,
-            real_read_ms
+            "Real skills embedding compute={:.1} ms; SQLite cache read={:.1} ms",
+            real_emb_ms, real_read_ms
         );
 
-        let real_queries: Vec<&QueryEntry> = real_ds.queries.iter().collect();
-        let real_modes = evaluate_modes(&real_queries, &real_candidates, &real_cache, &provider)
-            .expect("evaluate real queries");
-        for m in &real_modes {
-            println!(
-                "[real-repo:{}] {:<12} MRR@10={:.3} Rec@10={:.3} nDCG@10={:.3} P50={:.2}ms P95={:.2}ms",
-                real_candidates.len(),
-                m.mode,
-                m.mrr_at_10,
-                m.recall_at_10,
-                m.ndcg_at_10,
-                m.p50_ms,
-                m.p95_ms
-            );
+        for split_name in ["tune", "eval"] {
+            let split_queries: Vec<&QueryEntry> = real_ds
+                .queries
+                .iter()
+                .filter(|q| q.split.as_deref() == Some(split_name))
+                .collect();
+            let real_modes =
+                evaluate_modes(&split_queries, &real_candidates, &real_cache, &provider)
+                    .expect("evaluate real split");
+            for m in &real_modes {
+                println!(
+                    "[real-repo:{}:{}] {:<19} MRR@10={:.3} Rec@10={:.3} nDCG@10={:.3} P50={:.2}ms P95={:.2}ms",
+                    real_candidates.len(),
+                    split_name,
+                    m.mode,
+                    m.mrr_at_10,
+                    m.recall_at_10,
+                    m.ndcg_at_10,
+                    m.p50_ms,
+                    m.p95_ms
+                );
+            }
+            datasets.push(DatasetEvalReport {
+                dataset_name: format!("real_repository_skills_{}", split_name),
+                dataset_type: real_ds.dataset_type.clone(),
+                corpus_size: real_candidates.len(),
+                index_construction_ms: real_idx_ms,
+                embedding_compute_ms: real_emb_ms,
+                sqlite_cache_read_ms: real_read_ms,
+                modes: real_modes,
+            });
         }
-        datasets.push(DatasetEvalReport {
-            dataset_name: "real_repository_skills".to_string(),
-            dataset_type: real_ds.dataset_type,
-            corpus_size: real_candidates.len(),
-            index_construction_ms: real_idx_ms,
-            embedding_compute_ms: real_emb_ms,
-            sqlite_cache_read_ms: real_read_ms,
-            modes: real_modes,
-        });
 
         let _ = fs::remove_dir_all(&temp_dir);
 
         let report = LiveVerificationReport {
-            schema_version: "1.0".to_string(),
+            schema_version: "2.0".to_string(),
             status: "PASS".to_string(),
             os: std::env::consts::OS.to_string(),
             arch: std::env::consts::ARCH.to_string(),
             model_id: manifest.model_id,
             model_revision: manifest.revision,
+            model_license: manifest.license,
+            model_file: manifest.model_file,
+            vocab_file: manifest.vocab_file,
+            model_bytes: manifest.model_bytes,
+            vocab_bytes: manifest.vocab_bytes,
             model_sha256: manifest.sha256,
+            vocab_sha256: manifest.vocab_sha256,
             embedding_dimensions: provider.dimensions(),
+            tokenizer_type: manifest.tokenizer_type,
+            max_seq_len: manifest.max_seq_len,
+            pooling: manifest.pooling,
+            normalize_l2: manifest.normalize_l2,
+            execution_provider: manifest.execution_provider,
+            ort_version: "ort-2.0.0-rc.15 (onnxruntime-1.29.0)".to_string(),
+            real_dataset_version: real_ds.schema_version,
+            real_dataset_sha256,
             model_verify_and_init_ms,
             peak_rss_mb: measure_peak_rss_mb(),
             datasets,
