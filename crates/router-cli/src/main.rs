@@ -3,9 +3,7 @@ use router_core::{EnterpriseSearchOptions, RouteOptions, SkillRouter};
 use serde::Serialize;
 use skill_discovery::DirectoryResolver;
 use skill_lifecycle::{InstallOptions, InstalledTracker};
-use skill_ranking::{
-    ModelManager, ModelManifest, DEFAULT_EMBEDDING_DIMS, DEFAULT_MODEL_ID, MAX_SEQ_LEN,
-};
+use skill_ranking::{ModelManager, ModelManifest, DEFAULT_EMBEDDING_DIMS, DEFAULT_MODEL_ID};
 use skill_registry::{CatalogFilter, CatalogueStore, IndexBuilder};
 use std::path::PathBuf;
 use std::process;
@@ -144,6 +142,10 @@ enum Commands {
         sha256: String,
         #[arg(long, default_value = DEFAULT_MODEL_ID)]
         model_id: String,
+        #[arg(long, default_value = "main")]
+        revision: String,
+        #[arg(long, default_value = "Apache-2.0")]
+        license: String,
         #[arg(long, default_value_t = DEFAULT_EMBEDDING_DIMS)]
         dims: usize,
         #[arg(long)]
@@ -755,20 +757,19 @@ async fn main() {
             vocab_file,
             sha256,
             model_id,
+            revision,
+            license,
             dims,
             model_path,
         }) => (|| -> Result<(), String> {
             let dir = model_path.unwrap_or_else(|| ModelManager::default_model_dir(&cli.root));
             let manifest = ModelManifest {
                 model_id,
-                revision: "local".to_string(),
-                license: "Apache-2.0".to_string(),
+                revision,
+                license,
                 sha256,
                 dims,
-                max_seq_len: MAX_SEQ_LEN,
-                tokenizer_type: "wordpiece".to_string(),
-                model_file: "model.onnx".to_string(),
-                vocab_file: "vocab.txt".to_string(),
+                ..Default::default()
             };
             let installed =
                 ModelManager::install_from_local(&model_file, &vocab_file, &manifest, &dir)

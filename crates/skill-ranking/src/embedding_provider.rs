@@ -34,15 +34,39 @@ pub enum EmbeddingError {
     OnnxDisabled,
 }
 
+fn default_pooling() -> String {
+    "mean_attention_mask".to_string()
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_execution_provider() -> String {
+    "CPU".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ModelManifest {
     pub model_id: String,
     pub revision: String,
     pub license: String,
     pub sha256: String,
+    #[serde(default)]
+    pub vocab_sha256: String,
+    #[serde(default)]
+    pub model_bytes: u64,
+    #[serde(default)]
+    pub vocab_bytes: u64,
     pub dims: usize,
     pub max_seq_len: usize,
     pub tokenizer_type: String,
+    #[serde(default = "default_pooling")]
+    pub pooling: String,
+    #[serde(default = "default_true")]
+    pub normalize_l2: bool,
+    #[serde(default = "default_execution_provider")]
+    pub execution_provider: String,
     pub model_file: String,
     pub vocab_file: String,
 }
@@ -54,9 +78,15 @@ impl Default for ModelManifest {
             revision: "main".to_string(),
             license: "Apache-2.0".to_string(),
             sha256: String::new(),
+            vocab_sha256: String::new(),
+            model_bytes: 0,
+            vocab_bytes: 0,
             dims: DEFAULT_EMBEDDING_DIMS,
             max_seq_len: MAX_SEQ_LEN,
             tokenizer_type: "wordpiece".to_string(),
+            pooling: default_pooling(),
+            normalize_l2: true,
+            execution_provider: default_execution_provider(),
             model_file: "model.onnx".to_string(),
             vocab_file: "vocab.txt".to_string(),
         }
@@ -73,10 +103,34 @@ impl ModelManager {
             .join("all-MiniLM-L6-v2")
     }
 
+    pub fn is_immutable_commit_sha(revision: &str) -> bool {
+        revision.len() == 40 && revision.chars().all(|c| c.is_ascii_hexdigit())
+    }
+
     pub fn validate_manifest(manifest: &ModelManifest) -> Result<(), EmbeddingError> {
         if manifest.model_id.trim().is_empty() {
             return Err(EmbeddingError::InvalidMetadata(
                 "model_id cannot be empty".to_string(),
+            ));
+        }
+        let rev = manifest.revision.trim();
+        if rev.is_empty()
+            || rev.eq_ignore_ascii_case("local")
+            || rev.eq_ignore_ascii_case("unknown")
+            || rev.chars().any(|c| c.is_whitespace())
+            || rev.contains("..")
+            || rev.contains('/')
+            || rev.contains('\\')
+            || rev.contains('\0')
+        {
+            return Err(EmbeddingError::InvalidMetadata(format!(
+                "Invalid or unpinned revision identifier '{}'",
+                manifest.revision
+            )));
+        }
+        if manifest.license.trim().is_empty() {
+            return Err(EmbeddingError::InvalidMetadata(
+                "license cannot be empty".to_string(),
             ));
         }
         if manifest.dims == 0 || manifest.dims > 4096 {
@@ -91,9 +145,29 @@ impl ModelManager {
                 manifest.max_seq_len, MAX_SEQ_LEN
             )));
         }
+        if manifest.tokenizer_type != "wordpiece" {
+            return Err(EmbeddingError::InvalidMetadata(format!(
+                "Unsupported tokenizer_type '{}' (expected 'wordpiece')",
+                manifest.tokenizer_type
+            )));
+        }
+        if manifest.pooling != "mean_attention_mask" {
+            return Err(EmbeddingError::InvalidMetadata(format!(
+                "Unsupported pooling '{}' (expected 'mean_attention_mask')",
+                manifest.pooling
+            )));
+        }
         if manifest.sha256.len() != 64 || !manifest.sha256.chars().all(|c| c.is_ascii_hexdigit()) {
             return Err(EmbeddingError::InvalidMetadata(
                 "sha256 must be a 64-character hex digest".to_string(),
+            ));
+        }
+        if !manifest.vocab_sha256.is_empty()
+            && (manifest.vocab_sha256.len() != 64
+                || !manifest.vocab_sha256.chars().all(|c| c.is_ascii_hexdigit()))
+        {
+            return Err(EmbeddingError::InvalidMetadata(
+                "vocab_sha256 must be a 64-character hex digest".to_string(),
             ));
         }
         for rel in [&manifest.model_file, &manifest.vocab_file] {
@@ -151,6 +225,30 @@ impl ModelManager {
             ));
         }
 
+        // Reject unexpected .onnx files or symlinks inside model_dir
+        for entry in fs::read_dir(model_dir)? {
+            let entry = entry?;
+            let file_type = entry.file_type()?;
+            if file_type.is_symlink() {
+                return Err(EmbeddingError::InvalidMetadata(format!(
+                    "Unexpected symlink '{}' in model directory",
+                    entry.path().display()
+                )));
+            }
+            let fname = entry.file_name();
+            let fname_str = fname.to_string_lossy();
+            if fname_str != "model-manifest.json"
+                && fname_str != manifest.model_file
+                && fname_str != manifest.vocab_file
+                && fname_str.ends_with(".onnx")
+            {
+                return Err(EmbeddingError::InvalidMetadata(format!(
+                    "Unexpected ONNX artifact '{}' in model directory",
+                    fname_str
+                )));
+            }
+        }
+
         let actual_sha = Self::sha256_file(&model_path)?;
         if !actual_sha.eq_ignore_ascii_case(&manifest.sha256) {
             return Err(EmbeddingError::ChecksumMismatch {
@@ -158,30 +256,85 @@ impl ModelManager {
                 actual: actual_sha,
             });
         }
+        if !manifest.vocab_sha256.is_empty() {
+            let actual_vocab_sha = Self::sha256_file(&vocab_path)?;
+            if !actual_vocab_sha.eq_ignore_ascii_case(&manifest.vocab_sha256) {
+                return Err(EmbeddingError::ChecksumMismatch {
+                    expected: manifest.vocab_sha256,
+                    actual: actual_vocab_sha,
+                });
+            }
+        }
+
+        let actual_model_bytes = fs::metadata(&model_path)?.len();
+        if manifest.model_bytes > 0 && actual_model_bytes != manifest.model_bytes {
+            return Err(EmbeddingError::InvalidMetadata(format!(
+                "Model size mismatch: expected {} bytes, actual {} bytes",
+                manifest.model_bytes, actual_model_bytes
+            )));
+        }
+        let actual_vocab_bytes = fs::metadata(&vocab_path)?.len();
+        if manifest.vocab_bytes > 0 && actual_vocab_bytes != manifest.vocab_bytes {
+            return Err(EmbeddingError::InvalidMetadata(format!(
+                "Vocab size mismatch: expected {} bytes, actual {} bytes",
+                manifest.vocab_bytes, actual_vocab_bytes
+            )));
+        }
         Ok(manifest)
     }
 
-    /// Explicit offline model installation from verified local files.
+    /// Explicit offline model installation from verified local files using staged atomic renames.
     pub fn install_from_local(
         src_model: &Path,
         src_vocab: &Path,
         manifest: &ModelManifest,
         dest_dir: &Path,
     ) -> Result<ModelManifest, EmbeddingError> {
-        Self::validate_manifest(manifest)?;
+        let mut enriched = manifest.clone();
+        Self::validate_manifest(&enriched)?;
         let actual_sha = Self::sha256_file(src_model)?;
-        if !actual_sha.eq_ignore_ascii_case(&manifest.sha256) {
+        if !actual_sha.eq_ignore_ascii_case(&enriched.sha256) {
             return Err(EmbeddingError::ChecksumMismatch {
-                expected: manifest.sha256.clone(),
+                expected: enriched.sha256.clone(),
                 actual: actual_sha,
             });
         }
+        let vocab_sha = Self::sha256_file(src_vocab)?;
+        if !enriched.vocab_sha256.is_empty()
+            && !vocab_sha.eq_ignore_ascii_case(&enriched.vocab_sha256)
+        {
+            return Err(EmbeddingError::ChecksumMismatch {
+                expected: enriched.vocab_sha256.clone(),
+                actual: vocab_sha,
+            });
+        }
+        enriched.vocab_sha256 = vocab_sha;
+        enriched.model_bytes = fs::metadata(src_model)?.len();
+        enriched.vocab_bytes = fs::metadata(src_vocab)?.len();
+
         fs::create_dir_all(dest_dir)?;
-        fs::copy(src_model, dest_dir.join(&manifest.model_file))?;
-        fs::copy(src_vocab, dest_dir.join(&manifest.vocab_file))?;
-        let manifest_json = serde_json::to_string_pretty(manifest)? + "\n";
-        fs::write(dest_dir.join("model-manifest.json"), manifest_json)?;
-        Ok(manifest.clone())
+        let tmp_model = dest_dir.join(format!("{}.tmp", enriched.model_file));
+        let tmp_vocab = dest_dir.join(format!("{}.tmp", enriched.vocab_file));
+        let tmp_manifest = dest_dir.join("model-manifest.json.tmp");
+
+        let copy_res = (|| -> Result<(), EmbeddingError> {
+            fs::copy(src_model, &tmp_model)?;
+            fs::copy(src_vocab, &tmp_vocab)?;
+            let manifest_json = serde_json::to_string_pretty(&enriched)? + "\n";
+            fs::write(&tmp_manifest, manifest_json)?;
+            fs::rename(&tmp_model, dest_dir.join(&enriched.model_file))?;
+            fs::rename(&tmp_vocab, dest_dir.join(&enriched.vocab_file))?;
+            fs::rename(&tmp_manifest, dest_dir.join("model-manifest.json"))?;
+            Ok(())
+        })();
+
+        if let Err(e) = copy_res {
+            let _ = fs::remove_file(&tmp_model);
+            let _ = fs::remove_file(&tmp_vocab);
+            let _ = fs::remove_file(&tmp_manifest);
+            return Err(e);
+        }
+        Ok(enriched)
     }
 }
 
@@ -389,13 +542,32 @@ impl OnnxEmbeddingProvider {
             manifest.max_seq_len,
         )?;
         let model_path = model_dir.join(&manifest.model_file);
+        if let Some(dylib_path) = std::env::var_os("ORT_DYLIB_PATH") {
+            let p = PathBuf::from(&dylib_path);
+            if !p.is_file() {
+                return Err(EmbeddingError::InferenceFailed(format!(
+                    "ORT_DYLIB_PATH does not point to an existing file: {}",
+                    p.display()
+                )));
+            }
+        }
         let env = if let Some(existing) = ORT_ENV.get() {
             existing
         } else {
-            let built = ort::init()
-                .with_name("skill-router")
-                .build()
-                .map_err(|e| EmbeddingError::InferenceFailed(e.to_string()))?;
+            let init_res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                ort::init()
+                    .with_name("skill-router")
+                    .build()
+                    .map_err(|e| EmbeddingError::InferenceFailed(e.to_string()))
+            }));
+            let built = match init_res {
+                Ok(res) => res?,
+                Err(_) => {
+                    return Err(EmbeddingError::InferenceFailed(
+                        "ONNX Runtime shared library could not be loaded".to_string(),
+                    ));
+                }
+            };
             let _ = ORT_ENV.set(built);
             ORT_ENV.get().ok_or_else(|| {
                 EmbeddingError::InferenceFailed("Failed to cache ONNX Environment".to_string())
@@ -630,7 +802,7 @@ mod tests {
             ..Default::default()
         };
         fs::write(
-            temp_dir.join("manifest.json"),
+            temp_dir.join("model-manifest.json"),
             serde_json::to_string(&manifest).unwrap(),
         )
         .unwrap();
@@ -648,7 +820,7 @@ mod tests {
             ..Default::default()
         };
         fs::write(
-            temp_dir.join("manifest.json"),
+            temp_dir.join("model-manifest.json"),
             serde_json::to_string(&manifest_with_sha).unwrap(),
         )
         .unwrap();
@@ -677,6 +849,98 @@ mod tests {
         let mut zero_norm = vec![0.0f32, 0.0];
         assert!(validate_and_normalize_embedding(&mut zero_norm, 2).is_ok());
         assert_eq!(zero_norm, vec![0.0, 0.0]);
+    }
+
+    #[test]
+    fn test_provenance_revision_vocab_size_and_unexpected_files() {
+        // 1. Invalid / unpinned revision identifiers rejected
+        for bad_rev in ["", "local", "unknown", "bad rev", "../evil", "a/b"] {
+            let m = ModelManifest {
+                revision: bad_rev.to_string(),
+                sha256: "a".repeat(64),
+                ..Default::default()
+            };
+            assert!(
+                matches!(
+                    ModelManager::validate_manifest(&m),
+                    Err(EmbeddingError::InvalidMetadata(_))
+                ),
+                "expected invalid revision '{}' to fail",
+                bad_rev
+            );
+        }
+
+        // 2. Immutable 40-char commit SHA accepted
+        let commit_sha = "1110a243fdf4706b3f48f1d95db1a4f5529b4d41";
+        assert!(ModelManager::is_immutable_commit_sha(commit_sha));
+        assert!(!ModelManager::is_immutable_commit_sha("main"));
+
+        // 3. Invalid tokenizer_type / pooling / missing license rejected
+        let mut m_tok = ModelManifest {
+            revision: commit_sha.to_string(),
+            sha256: "a".repeat(64),
+            tokenizer_type: "bpe".to_string(),
+            ..Default::default()
+        };
+        assert!(matches!(
+            ModelManager::validate_manifest(&m_tok),
+            Err(EmbeddingError::InvalidMetadata(_))
+        ));
+        m_tok.tokenizer_type = "wordpiece".to_string();
+        m_tok.pooling = "cls".to_string();
+        assert!(matches!(
+            ModelManager::validate_manifest(&m_tok),
+            Err(EmbeddingError::InvalidMetadata(_))
+        ));
+        m_tok.pooling = "mean_attention_mask".to_string();
+        m_tok.license = " ".to_string();
+        assert!(matches!(
+            ModelManager::validate_manifest(&m_tok),
+            Err(EmbeddingError::InvalidMetadata(_))
+        ));
+
+        // 4. Vocab checksum, size mismatch, and unexpected .onnx artifact detection
+        let temp_dir = std::env::temp_dir().join(format!("onnx_prov_{}", uuid_like()));
+        let src_dir = temp_dir.join("src");
+        let dest_dir = temp_dir.join("dest");
+        fs::create_dir_all(&src_dir).unwrap();
+
+        let src_model = src_dir.join("model.onnx");
+        let src_vocab = src_dir.join("vocab.txt");
+        fs::write(&src_model, b"onnx-bytes-123").unwrap();
+        fs::write(&src_vocab, "[PAD]\n[UNK]\n[CLS]\n[SEP]\nrust\n").unwrap();
+
+        let manifest = ModelManifest {
+            revision: commit_sha.to_string(),
+            sha256: ModelManager::sha256_file(&src_model).unwrap(),
+            ..Default::default()
+        };
+        let installed =
+            ModelManager::install_from_local(&src_model, &src_vocab, &manifest, &dest_dir).unwrap();
+        assert_eq!(installed.model_bytes, 14);
+        assert!(!installed.vocab_sha256.is_empty());
+        assert!(ModelManager::verify_model(&dest_dir).is_ok());
+
+        // Unexpected .onnx file in model_dir -> rejected
+        fs::write(dest_dir.join("rogue.onnx"), b"rogue").unwrap();
+        assert!(matches!(
+            ModelManager::verify_model(&dest_dir),
+            Err(EmbeddingError::InvalidMetadata(_))
+        ));
+        let _ = fs::remove_file(dest_dir.join("rogue.onnx"));
+
+        // Tamper vocab.txt with same length? No, different content -> size or checksum mismatch
+        fs::write(
+            dest_dir.join("vocab.txt"),
+            "[PAD]\n[UNK]\n[CLS]\n[SEP]\nhack\n",
+        )
+        .unwrap();
+        assert!(matches!(
+            ModelManager::verify_model(&dest_dir),
+            Err(EmbeddingError::ChecksumMismatch { .. })
+        ));
+
+        let _ = fs::remove_dir_all(&temp_dir);
     }
 
     #[cfg(feature = "onnx")]
