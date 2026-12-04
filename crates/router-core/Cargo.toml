@@ -43,3 +43,7 @@ harness = false
 [[bench]]
 name = "v04_onnx_live_eval"
 harness = false
+
+[[bench]]
+name = "v05_cold_onnx_baseline"
+harness = false

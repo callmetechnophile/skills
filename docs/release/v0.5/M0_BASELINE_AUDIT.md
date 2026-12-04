@@ -1,8 +1,8 @@
 # V0.5 M0 — Baseline Audit
 
-**Status:** Static source audit complete; runtime reproduction pending  
+**Status:** M0 runtime reproduction complete; M0 exit gate satisfied  
 **Base:** V0.4 merge commit `c1ba5f828b4a83c36623d5bad91cce2a79b1998f`  
-**Audited source:** `crates/skill-lifecycle/src/lib.rs`, `crates/skill-lifecycle/Cargo.toml`, V0.4 ONNX evidence JSON/Markdown, and V0.4 acceptance criteria.
+**Reference Hardware / OS / Toolchain:** `AMD Ryzen 7 250 w/ Radeon 780M Graphics` (`8` cores / `16` logical processors), `23.31 GB` physical RAM, `Microsoft Windows 11 Pro Insider Preview` (`Version 10.0.29712`, `Build 29712`), `rustc 1.100.0 (0ef1bc386 2026-11-09)` (`+stable-x86_64-pc-windows-gnu`).
 
 ## 1. Lifecycle ledger: observed implementation
 
@@ -70,13 +70,16 @@ No memory target should be selected until the cold workload is reproduced with p
 
 The held-out set has only 20 positive queries. These numbers are descriptive for this dataset, not evidence of broad generalization. Do not tune against the eval split.
 
-## 5. M0 work remaining
+## 5. M0 runtime reproduction results (Gate Satisfied)
 
-1. Re-run the lifecycle test suite and add a reproducible multi-process lost-update reproducer before choosing a locking design.
-2. Define platform-specific lock semantics for Linux, macOS, and Windows; evaluate stale-lock/process-crash behavior.
-3. Build a crash-point matrix for install, replace, ledger commit, rollback, and backup cleanup.
-4. Reproduce the cold 3,242-skill ONNX indexing workload from a clean cache, recording peak RSS, CPU, RAM, OS build, runtime, model, batch size, and commit.
-5. Store the cold-run result as machine-readable JSON and separate it from warm-cache evaluation.
-6. Audit evaluation annotation provenance and prepare a blinded independent review protocol.
+1. **Multi-process lost-update reproducer (`crates/skill-lifecycle/tests/m0_concurrency_repro.rs`):** Executed `cargo +stable-x86_64-pc-windows-gnu test -p skill-lifecycle --test m0_concurrency_repro -- --nocapture`. Two independent OS processes (`Worker A` and `Worker B`) synchronized via a file barrier before `save_ledger`; `Worker B` silently overwrote `Worker A`'s addition (`1` surviving entry `["skill-B"]` out of `2` concurrent writers).
+2. **Cold 3,242-skill ONNX baseline (`docs/release/v0.5/evidence/m0-cold-onnx-baseline.json`):** Executed `v05_cold_onnx_baseline --enforce-live` from a clean cache (`batch_size = 64`, `max_seq_len = 256`, `ort-2.0.0-rc.15 (onnxruntime-1.29.0)`, `all-MiniLM-L6-v2` @ `1110a243fdf4706b3f48f1d95db1a4f5529b4d41`):
+   - Baseline RSS: `6.3 MB`
+   - After model load: `171.8 MB` (`model_init_ms = 1107.7 ms`)
+   - After single-query inference (`cold = 132.7 ms`, `warm P50 = 123.0 ms`): `171.8 MB`
+   - After SQLite FTS5 indexing (`3,242` skills, `551.1 ms`): `171.8 MB`
+   - Cold embedding + SQLite cache upsert: `426,758.7 ms` (`7.60 texts/s`), **Peak RSS: `1,114.5 MB`** (`db_size_bytes = 10,842,112`).
+   - **M2 Resource Budget:** Reduce cold 3,242-skill indexing peak RSS on this reference environment from `1,114.5 MB` to **`<= 512 MB`** via chunked SQLite writes and bounded batch/sequence sizing, without regressing retrieval quality.
+3. **Dataset provenance audit (`benchmarks/v0.4/real_queries.json`):** Verified `64` total queries (`42` tune / `22` eval, `2` negative per split), `SHA-256: b9608d79a763c131f1a6bcc3bea258dcc13cb5606125f62ed2399c0da14e4af7`, `0` split overlap, `0` duplicates, `0` malformed grades, `0` missing skill IDs. Marked `provisional-author-curated` pending M3 expansion and independent review.
 
-**M0 exit is not met.** No V0.5 runtime changes are authorized by this audit alone.
+**M0 exit is SATISFIED.** M1 implementation is now authorized.

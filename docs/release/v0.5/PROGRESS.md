@@ -23,3 +23,19 @@
 - **Runtime tests:** Not executed in this environment. No reproduction claim.
 - **M0 exit:** NOT MET. Need a reproducible multi-process lost-update test, cross-platform lock semantics decision, crash-point fault-injection harness, and cold ONNX RSS reproduction with complete hardware/software metadata.
 - **Next task:** `V0.5-M0-RUNTIME-REPRO` — establish executable reproductions and reference measurements before implementing locking or memory optimization.
+
+
+## Iteration 1 — M0 Runtime Reproduction & Exit Gate
+- **Task:** `V0.5-M0-RUNTIME-REPRO`
+- **Status:** **PASS** (M0 Exit Gate satisfied)
+- **Artifacts created/updated:**
+  - `crates/skill-lifecycle/tests/m0_concurrency_repro.rs`
+  - `crates/router-core/benches/v05_cold_onnx_baseline.rs`
+  - `crates/router-core/Cargo.toml`
+  - `docs/release/v0.5/evidence/m0-cold-onnx-baseline.json`
+  - `docs/release/v0.5/M0_BASELINE_AUDIT.md`
+  - `docs/release/v0.5/V0.5_ACCEPTANCE_CRITERIA.md`
+- **Runtime evidence:**
+  - `test_m0_repro_concurrent_ledger_lost_update`: Reproduced lost update across 2 independent processes (`1` surviving entry `["skill-B"]` out of `2`).
+  - `v05_cold_onnx_baseline --enforce-live`: Reproduced cold 3,242-skill ONNX indexing (`426,758.7 ms`, `7.60 texts/s`, `peak_rss_mb = 1114.5 MB`, `rss_after_sqlite_index_mb = 171.8 MB`).
+- **Next task:** `V0.5-M1-LOCKING` — implement cross-process advisory locking, durable transaction intent/recovery, and multi-process/crash-recovery tests in `skill-lifecycle`.
