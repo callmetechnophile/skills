@@ -108,3 +108,12 @@
   - `cargo build --release -p router-cli`: PASS
   - `npm run test:legacy-archive`: `33/33` PASS
   - `node scripts/parity-harness.mjs --rust-bin target/release/skill-router.exe`: `7/7` PASS
+- **GitHub Actions CI Run [`47398564514`](https://github.com/callmetechnophile/skills/actions/runs/47398564514)** (`headSha: 7dd884763da3dac148657734945085d5f46e15c8`, `conclusion: success`):
+  - `Legacy V0.2 Reference Archive & Catalog Check (Node 20)`: PASS (`13s`)
+  - `Legacy V0.2 Reference Archive & Catalog Check (Node 22)`: PASS (`8s`)
+  - `Rust Core CI (ubuntu-latest)`: PASS (`1m18s`)
+  - `Rust Core CI (windows-latest)`: PASS (`4m28s`)
+  - `Rust Core CI (macos-latest)`: PASS (`2m41s`)
+  - `Rust Performance Benchmarks (RUST-AC-17)`: PASS (`1m30s`)
+  - `Linux Strict Network-Isolated Offline ONNX Test`: PASS (`2m32s`)
+  - `Optional Live ONNX Model Verification`: SKIPPED (`workflow_dispatch`-gated)
