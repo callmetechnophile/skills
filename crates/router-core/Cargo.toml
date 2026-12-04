@@ -47,3 +47,7 @@ harness = false
 [[bench]]
 name = "v05_cold_onnx_baseline"
 harness = false
+
+[[bench]]
+name = "v05_retrieval_eval"
+harness = false

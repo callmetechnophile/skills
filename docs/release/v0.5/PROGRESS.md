@@ -73,3 +73,21 @@
   - `test_dynamic_seq_len_batch_matches_single_embedding`: `PASS` (`max_diff < 1e-5` vs `embed_one`).
   - `v04_onnx_live_eval --enforce-live`: `real-repo:3242:eval` `neural_only` `MRR@10=0.735`, `Rec@10=0.817`, `nDCG@10=0.710` (zero retrieval regression).
 - **Next task:** `V0.5-M3-RETRIEVAL-EVAL` — create `benchmarks/v0.5/real_queries_v3.json` (`90`+ verified queries, `tune`/`eval` split, fixed SHA-256) and `benchmarks/v0.5/review_protocol.md`, and run per-query + uncertainty retrieval evaluation.
+
+---
+
+## Iteration 4 — M3 Retrieval Evaluation Quality (`2026-12-04`)
+
+- **Task:** `V0.5-M3-RETRIEVAL-EVAL`
+- **Status:** **PASS**
+- **Files modified/created:**
+  - `benchmarks/v0.5/real_queries_v3.json` (`96` queries: `60` `tune` / `36` `eval`, `SHA-256: 57d0e7f964bd6676a7ae883ddf50cd6fdbe269681b5dbbdb32fe8e82269d9fe3`; `benchmarks/v0.4/real_queries.json` preserved untouched)
+  - `benchmarks/v0.5/review_protocol.md`
+  - `crates/router-core/Cargo.toml` & `crates/router-core/benches/v05_retrieval_eval.rs`
+  - `docs/release/v0.5/evidence/m3-retrieval-eval.json` & `docs/release/v0.5/evidence/m3-retrieval-eval.md`
+  - `docs/release/v0.5/V0.5_ACCEPTANCE_CRITERIA.md` (`V0.5-AC-06` -> `PASS`)
+- **Measurements (`eval` split, `36` queries):**
+  - `bm25`: `MRR@10=0.464±0.135`, `Rec@10=0.551±0.128`, `nDCG@10=0.428±0.106`, `zero_hit=7`
+  - `neural_only`: `MRR@10=0.735±0.111`, `Rec@10=0.874±0.073`, `nDCG@10=0.742±0.082`, `zero_hit=0`
+  - `calibrated_w065`: `MRR@10=0.659±0.114`, `Rec@10=0.793±0.095`, `nDCG@10=0.661±0.085`, `zero_hit=1`
+- **Next task:** `V0.5-CI-GATES` — run full local & cross-platform GitHub Actions CI gates and deliver final V0.5 release report.
