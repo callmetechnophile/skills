@@ -1,0 +1,27 @@
+{
+  "schema_version": "1.0",
+  "dataset_type": "synthetic-fixed-seed",
+  "seed": 42,
+  "queries": [
+    { "id": "q01", "split": "eval", "domain": "rust", "query": "rust async tokio memory safety", "relevant": { "gold-rust-1": 2, "gold-rust-2": 2, "gold-rust-3": 2, "silver-rust-1": 1, "silver-rust-2": 1 } },
+    { "id": "q02", "split": "eval", "domain": "postgres", "query": "postgresql query optimization indexing vacuum", "relevant": { "gold-postgres-1": 2, "gold-postgres-2": 2, "gold-postgres-3": 2, "silver-postgres-1": 1, "silver-postgres-2": 1 } },
+    { "id": "q03", "split": "eval", "domain": "react", "query": "react typescript hooks virtual dom rendering", "relevant": { "gold-react-1": 2, "gold-react-2": 2, "gold-react-3": 2, "silver-react-1": 1, "silver-react-2": 1 } },
+    { "id": "q04", "split": "eval", "domain": "docker", "query": "docker container multi-stage dockerfile build", "relevant": { "gold-docker-1": 2, "gold-docker-2": 2, "gold-docker-3": 2, "silver-docker-1": 1, "silver-docker-2": 1 } },
+    { "id": "q05", "split": "eval", "domain": "kubernetes", "query": "kubernetes helm pod autoscaling ingress", "relevant": { "gold-kubernetes-1": 2, "gold-kubernetes-2": 2, "gold-kubernetes-3": 2, "silver-kubernetes-1": 1, "silver-kubernetes-2": 1 } },
+    { "id": "q06", "split": "eval", "domain": "security", "query": "oauth2 jwt vulnerability static security scan", "relevant": { "gold-security-1": 2, "gold-security-2": 2, "gold-security-3": 2, "silver-security-1": 1, "silver-security-2": 1 } },
+    { "id": "q07", "split": "eval", "domain": "graphql", "query": "graphql schema resolver apollo federation", "relevant": { "gold-graphql-1": 2, "gold-graphql-2": 2, "gold-graphql-3": 2, "silver-graphql-1": 1, "silver-graphql-2": 1 } },
+    { "id": "q08", "split": "eval", "domain": "python", "query": "python fastapi pydantic asyncio pytest", "relevant": { "gold-python-1": 2, "gold-python-2": 2, "gold-python-3": 2, "silver-python-1": 1, "silver-python-2": 1 } },
+    { "id": "q09", "split": "eval", "domain": "terraform", "query": "terraform iac aws state module provisioning", "relevant": { "gold-terraform-1": 2, "gold-terraform-2": 2, "gold-terraform-3": 2, "silver-terraform-1": 1, "silver-terraform-2": 1 } },
+    { "id": "q10", "split": "eval", "domain": "testing", "query": "unit integration e2e mocking coverage assertions", "relevant": { "gold-testing-1": 2, "gold-testing-2": 2, "gold-testing-3": 2, "silver-testing-1": 1, "silver-testing-2": 1 } },
+    { "id": "q11", "split": "tune", "domain": "rust", "query": "systems concurrency lifetimes ownership cargo", "relevant": { "gold-rust-1": 2, "gold-rust-2": 2, "gold-rust-3": 2, "silver-rust-1": 1, "silver-rust-2": 1 } },
+    { "id": "q12", "split": "tune", "domain": "postgres", "query": "relational sql btree index execution plan", "relevant": { "gold-postgres-1": 2, "gold-postgres-2": 2, "gold-postgres-3": 2, "silver-postgres-1": 1, "silver-postgres-2": 1 } },
+    { "id": "q13", "split": "tune", "domain": "react", "query": "frontend component state memoization jsx", "relevant": { "gold-react-1": 2, "gold-react-2": 2, "gold-react-3": 2, "silver-react-1": 1, "silver-react-2": 1 } },
+    { "id": "q14", "split": "tune", "domain": "docker", "query": "oci image layer caching compose runtime", "relevant": { "gold-docker-1": 2, "gold-docker-2": 2, "gold-docker-3": 2, "silver-docker-1": 1, "silver-docker-2": 1 } },
+    { "id": "q15", "split": "tune", "domain": "kubernetes", "query": "cluster deployment horizontal scaler service mesh", "relevant": { "gold-kubernetes-1": 2, "gold-kubernetes-2": 2, "gold-kubernetes-3": 2, "silver-kubernetes-1": 1, "silver-kubernetes-2": 1 } },
+    { "id": "q16", "split": "tune", "domain": "security", "query": "secret leak detection prompt injection guard", "relevant": { "gold-security-1": 2, "gold-security-2": 2, "gold-security-3": 2, "silver-security-1": 1, "silver-security-2": 1 } },
+    { "id": "q17", "split": "tune", "domain": "graphql", "query": "typed api query mutation subgraph schema", "relevant": { "gold-graphql-1": 2, "gold-graphql-2": 2, "gold-graphql-3": 2, "silver-graphql-1": 1, "silver-graphql-2": 1 } },
+    { "id": "q18", "split": "tune", "domain": "python", "query": "typed web api async endpoint validation", "relevant": { "gold-python-1": 2, "gold-python-2": 2, "gold-python-3": 2, "silver-python-1": 1, "silver-python-2": 1 } },
+    { "id": "q19", "split": "tune", "domain": "terraform", "query": "cloud infrastructure declarative state modules", "relevant": { "gold-terraform-1": 2, "gold-terraform-2": 2, "gold-terraform-3": 2, "silver-terraform-1": 1, "silver-terraform-2": 1 } },
+    { "id": "q20", "split": "tune", "domain": "testing", "query": "automated test suite regression verification", "relevant": { "gold-testing-1": 2, "gold-testing-2": 2, "gold-testing-3": 2, "silver-testing-1": 1, "silver-testing-2": 1 } }
+  ]
+}
