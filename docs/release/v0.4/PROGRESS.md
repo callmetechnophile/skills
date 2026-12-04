@@ -146,3 +146,26 @@
 - **Tests Executed:** `v04_onnx_live_eval --enforce-live` (synthetic `eval`/`tune` + `3,242` real repo skills), `skill-ranking --features onnx` (7 unit + 1 ignored live-ORT), `skill-router search --neural --no-network`, and full workspace/CI gates.
 - **Test Results:** PASS (`real-repo:3242` `neural_only`: `MRR@10=0.833`, `Rec@10=0.847`, `nDCG@10=0.771`, `P95=136.25ms` vs `bm25`: `MRR@10=0.623`, `Rec@10=0.611`, `nDCG@10=0.505`).
 - **Remaining Defects:** None.
+
+
+## Iteration 9 — Release Hardening & Retrieval Validation
+- **Task ID:** `V0.4-HARDEN`
+- **Objective:** Reconcile model provenance, prove offline ONNX determinism & missing-ORT safety, diagnose & fix hybrid retrieval degradation, expand real-repo relevance dataset to 64 queries (`42` tune / `22` eval), and audit benchmark methodology.
+- **Files Modified:**
+  - `crates/skill-ranking/src/embedding_provider.rs`
+  - `crates/skill-ranking/src/retrieval_backend.rs`
+  - `crates/router-core/src/lib.rs`
+  - `crates/router-cli/src/main.rs`
+  - `crates/router-cli/tests/offline_onnx_integration.rs`
+  - `crates/router-core/benches/v04_onnx_live_eval.rs`
+  - `crates/router-core/benches/v04_sqlite_benchmarks.rs`
+  - `benchmarks/v0.4/real_queries.json`
+  - `docs/release/v0.4/DECISIONS.md`
+  - `docs/release/v0.4/ACCEPTANCE_CRITERIA.md`
+  - `docs/releases/V0.4_ACCEPTANCE_CRITERIA.md`
+  - `docs/release/v0.4/evidence/onnx-live-verification.json`
+  - `docs/release/v0.4/evidence/onnx-live-verification.md`
+- **Implementation Summary:** Replaced `"local"` revision with verified `1110a243fdf4706b3f48f1d95db1a4f5529b4d41`, added `vocab_sha256`/byte-size/pooling/revision validation and atomic staged `install_from_local`, caught `ort::init()` panic on missing `ORT_DYLIB_PATH`, added `HybridCalibrated` & `HybridRrf` fusion modes (`calibrated_w065` improved `eval` `MRR@10` from `0.410` to `0.607`), and expanded `real_queries.json` to `64` validated queries (`b9608d79`).
+- **Tests Executed:** Full workspace suite, `skill-ranking --features onnx`, `offline_onnx_integration` (normal + `--ignored`), `v04_onnx_live_eval --enforce-live`, `clippy -D warnings`, legacy archive (`33/33`), and parity harness (`7/7`).
+- **Test Results:** PASS.
+- **Remaining Defects:** Linux `unshare -r -n` network-namespace test not executed on Windows host (offline isolation enforced via `--no-network` + `HF_HUB_OFFLINE=1`/`TRANSFORMERS_OFFLINE=1`/`NO_PROXY=*`); `V0.4-AC-07` (TUI) remains `DEFERRED`.

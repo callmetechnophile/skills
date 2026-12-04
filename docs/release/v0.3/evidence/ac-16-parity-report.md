@@ -1,8 +1,8 @@
 # RUST-AC-16: Cross-Engine Differential Parity Report
 
 - **Status:** **VERIFIED** (7/7 passed)
-- **Commit SHA:** `a2f5ad583f271eea330e345618a52632edddeb07`
-- **Generated At:** 2026-12-03T17:01:17.297Z
+- **Commit SHA:** `23c3d7564b06476006ad91ecb4752ea2c210a3ab`
+- **Generated At:** 2026-12-04T06:12:24.636Z
 - **Node.js Reference Root:** `tests\legacy-v0.2-reference`
 - **Rust Binary:** `target\release\skill-router.exe`
 
