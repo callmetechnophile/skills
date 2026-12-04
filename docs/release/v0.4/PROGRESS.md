@@ -169,3 +169,19 @@
 - **Tests Executed:** Full workspace suite, `skill-ranking --features onnx`, `offline_onnx_integration` (normal + `--ignored`), `v04_onnx_live_eval --enforce-live`, `clippy -D warnings`, legacy archive (`33/33`), and parity harness (`7/7`).
 - **Test Results:** PASS.
 - **Remaining Defects:** Linux `unshare -r -n` network-namespace test not executed on Windows host (offline isolation enforced via `--no-network` + `HF_HUB_OFFLINE=1`/`TRANSFORMERS_OFFLINE=1`/`NO_PROXY=*`); `V0.4-AC-07` (TUI) remains `DEFERRED`.
+
+
+## Iteration 10 — Final Release Hardening
+- **Task ID:** `V0.4-RC-HARDEN`
+- **Objective:** Add OS-level network-namespace offline ONNX CI job on Linux (`ubuntu-latest`), set `neural-only` (`neural_weight = 1.0`) as default neural mode in `EnterpriseSearchOptions`, verify 64-query dataset integrity, and profile ONNX RSS/cold/warm/throughput metrics.
+- **Files Modified:**
+  - `.github/workflows/test.yml`
+  - `crates/router-core/src/lib.rs`
+  - `crates/skill-ranking/src/retrieval_backend.rs`
+  - `crates/router-cli/tests/offline_onnx_integration.rs`
+  - `crates/router-core/benches/v04_onnx_live_eval.rs`
+  - `docs/release/v0.4/DECISIONS.md`
+  - `docs/release/v0.4/evidence/onnx-live-verification.json`
+  - `docs/release/v0.4/evidence/onnx-live-verification.md`
+  - `docs/release/v0.4/PROGRESS.md`
+- **Test Results:** PASS (local gates + Linux network-isolated CI pending push verification).

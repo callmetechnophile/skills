@@ -20,9 +20,11 @@ cargo +stable-x86_64-pc-windows-gnu bench -p router-core --features onnx --bench
   - `model.onnx`: `90,405,214` bytes (`SHA-256: 6fd5d72fe4589f189f8ebc006442dbb529bb7ce38f8082112682524616046452`)
   - `vocab.txt`: `231,508` bytes (`SHA-256: 07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3`)
 - **Tokenizer & Pooling Configuration:** `wordpiece` (`BertTokenizer`, `do_lower_case: true`), `max_seq_len: 256`, `embedding_dimensions: 384`, `pooling: mean_attention_mask`, `normalize_l2: true`
-- **Inference Provider & Runtime:** `CPU`, `ort-2.0.0-rc.15 (onnxruntime-1.29.0)`
-- **Model Verification + Session Init Time:** `694.6 ms`
-- **Peak Process RSS:** `1249.8 MB`
+- **Inference Provider & Runtime:** `CPU` (`16` logical CPUs), `ort-2.0.0-rc.15 (onnxruntime-1.29.0)`
+- **Model Verification + Session Init Time:** `658.0 ms`
+- **Cold / Warm Single-Query Inference:** `125.3 ms` cold / `120.4 ms` warm P50
+- **Batch Embedding Throughput (`MAX_BATCH_SIZE = 64`, `MAX_SEQ_LEN = 256`):** `7.40 texts/sec`
+- **Memory Profiling (RSS):** `6.4 MB` baseline → `165.9 MB` after `OnnxEmbeddingProvider::load` → `165.9 MB` after single-query inference → `782.1 MB` peak during `batch_size = 64` evaluation (`1,249.8 MB` during cold `3,242`-skill embedding + SQLite indexing due to ORT CPU arena activations at `[64, 256, 384]`)
 
 ## 2. Offline Inference Verification (`crates/router-cli/tests/offline_onnx_integration.rs`)
 
@@ -77,7 +79,7 @@ cargo +stable-x86_64-pc-windows-gnu test -p router-cli --features onnx --test of
 ### Retrieval Fusion Diagnosis
 - **Root Cause:** Legacy `HybridLexicalAndNeural` max-normalized BM25 (`norm_bm25` up to `1.0`) while leaving unit-vector cosine similarity uncalibrated in `[0.2, 0.7]`, allowing single-keyword BM25 outliers to override strong semantic matches.
 - **Correction:** Added `HybridCalibrated` (min-max cosine calibration) and `HybridRrf` (`k = 60` Reciprocal Rank Fusion) in `HybridRetrievalBackend`, and switched `SkillRouter::search_catalogue` from legacy uncalibrated fusion to `HybridCalibrated`. On `eval`, `calibrated_w065` improved `MRR@10` from `0.410` to `0.607` (`+48%`), `Recall@10` from `0.600` to `0.758`, and `nDCG@10` from `0.418` to `0.607`.
-- **Strategy Conclusion:** On the 3,242-skill real repository corpus (where BM25 suffers from vocabulary mismatch on paraphrase/semantic queries), `neural_only` (`all-MiniLM-L6-v2`) remains the highest-performing strategy (`MRR@10 = 0.735` on `eval`, `0.842` on `tune`) and is documented as such rather than forcing hybrid fusion to outscore it.
+- **Strategy Conclusion:** On the 3,242-skill real repository corpus (where BM25 suffers from vocabulary mismatch on paraphrase/semantic queries), `neural_only` (`all-MiniLM-L6-v2`) remains the highest-performing strategy (`MRR@10 = 0.735` on `eval`, `0.842` on `tune`). Accordingly, `EnterpriseSearchOptions::default()` sets `neural_weight = 1.0` (`neural-only`) when `--neural` is active and valid ONNX inference is available, while `HybridCalibrated` / `HybridRrf` remain available when an explicit weight `< 1.0` or experimental mode is selected, and deterministic BM25 fallback is always preserved.
 
 ## 4. Synthetic Dataset (`benchmarks/v0.4/queries.json`, `corpus_size = 100`, clearly separated from real-repo results)
 
