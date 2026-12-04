@@ -77,7 +77,14 @@ mod live_impl {
         ort_version: String,
         real_dataset_version: String,
         real_dataset_sha256: String,
+        cpu_threads: usize,
         model_verify_and_init_ms: f64,
+        cold_inference_ms: f64,
+        warm_inference_p50_ms: f64,
+        batch_throughput_texts_per_sec: f64,
+        rss_before_model_mb: f64,
+        rss_after_model_load_mb: f64,
+        rss_after_inference_mb: f64,
         peak_rss_mb: f64,
         datasets: Vec<DatasetEvalReport>,
     }
@@ -579,6 +586,7 @@ mod live_impl {
             return ExitCode::SUCCESS;
         }
 
+        let rss_before_model_mb = measure_peak_rss_mb();
         let t_init = Instant::now();
         let manifest = match ModelManager::verify_model(&model_dir) {
             Ok(m) => m,
@@ -595,12 +603,37 @@ mod live_impl {
             }
         };
         let model_verify_and_init_ms = t_init.elapsed().as_secs_f64() * 1000.0;
+        let rss_after_model_load_mb = measure_peak_rss_mb();
+
+        // Cold vs warm single-query inference profiling
+        let t_cold = Instant::now();
+        let _ = provider
+            .embed_one("postgresql query optimization indexing")
+            .expect("cold embed_one");
+        let cold_inference_ms = t_cold.elapsed().as_secs_f64() * 1000.0;
+
+        let mut warm_lats = Vec::with_capacity(10);
+        for _ in 0..10 {
+            let tw = Instant::now();
+            let _ = provider
+                .embed_one("rust async tokio concurrency")
+                .expect("warm embed_one");
+            warm_lats.push(tw.elapsed().as_secs_f64() * 1000.0);
+        }
+        warm_lats.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        let warm_inference_p50_ms = percentile(&warm_lats, 0.50);
+        let rss_after_inference_mb = measure_peak_rss_mb();
+
         println!(
-            "Loaded live ONNX model '{}' (rev {}) in {:.1} ms (dims={})",
+            "Loaded live ONNX model '{}' (rev {}) in {:.1} ms | cold={:.1} ms warm_p50={:.1} ms | RSS before={:.1} MB load={:.1} MB infer={:.1} MB",
             manifest.model_id,
             manifest.revision,
             model_verify_and_init_ms,
-            provider.dimensions()
+            cold_inference_ms,
+            warm_inference_p50_ms,
+            rss_before_model_mb,
+            rss_after_model_load_mb,
+            rss_after_inference_mb
         );
 
         let temp_dir = std::env::temp_dir().join(format!("v04_onnx_live_{}", std::process::id()));
@@ -749,7 +782,17 @@ mod live_impl {
             ort_version: "ort-2.0.0-rc.15 (onnxruntime-1.29.0)".to_string(),
             real_dataset_version: real_ds.schema_version,
             real_dataset_sha256,
+            cpu_threads: std::thread::available_parallelism()
+                .map(|n| n.get())
+                .unwrap_or(1),
             model_verify_and_init_ms,
+            cold_inference_ms,
+            warm_inference_p50_ms,
+            batch_throughput_texts_per_sec: (synth_candidates.len() as f64)
+                / (synth_emb_ms / 1000.0).max(1e-6),
+            rss_before_model_mb,
+            rss_after_model_load_mb,
+            rss_after_inference_mb,
             peak_rss_mb: measure_peak_rss_mb(),
             datasets,
         };
