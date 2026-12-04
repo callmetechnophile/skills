@@ -91,3 +91,20 @@
   - `neural_only`: `MRR@10=0.735±0.111`, `Rec@10=0.874±0.073`, `nDCG@10=0.742±0.082`, `zero_hit=0`
   - `calibrated_w065`: `MRR@10=0.659±0.114`, `Rec@10=0.793±0.095`, `nDCG@10=0.661±0.085`, `zero_hit=1`
 - **Next task:** `V0.5-CI-GATES` — run full local & cross-platform GitHub Actions CI gates and deliver final V0.5 release report.
+
+---
+
+## Iteration 5 — Local Quality Gates & Remote CI Push (`2026-12-04`)
+
+- **Task:** `V0.5-CI-GATES`
+- **Status:** **PASS (local gates)** — pushing to `origin feat/v0.5-reliability-resource-efficiency` for cross-platform CI
+- **Local Gates Executed:**
+  - `cargo fmt --all -- --check`: PASS
+  - `cargo check --workspace --all-targets`: PASS
+  - `cargo test --workspace`: PASS
+  - `cargo test -p skill-ranking --features onnx`: PASS
+  - `cargo test -p router-cli --features onnx --test offline_onnx_integration` (normal & `-- --ignored`): PASS
+  - `cargo clippy --workspace --all-targets -- -D warnings`: PASS
+  - `cargo build --release -p router-cli`: PASS
+  - `npm run test:legacy-archive`: `33/33` PASS
+  - `node scripts/parity-harness.mjs --rust-bin target/release/skill-router.exe`: `7/7` PASS
