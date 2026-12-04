@@ -264,8 +264,13 @@ fn test_live_offline_onnx_inference_and_determinism() {
     );
 
     // 5. Missing ORT shared library in offline mode -> explicit fallback, never misrepresents BM25 as neural
+    let nonexistent_ort = if cfg!(windows) {
+        r"C:\nonexistent\missing_onnxruntime.dll"
+    } else {
+        "/nonexistent/libonnxruntime.so"
+    };
     let missing_ort = Command::new(bin())
-        .env("ORT_DYLIB_PATH", r"C:\nonexistent\missing_onnxruntime.dll")
+        .env("ORT_DYLIB_PATH", nonexistent_ort)
         .env("HF_HUB_OFFLINE", "1")
         .args([
             "--root",
