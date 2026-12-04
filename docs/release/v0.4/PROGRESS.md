@@ -173,7 +173,7 @@
 
 ## Iteration 10 — Final Release Hardening
 - **Task ID:** `V0.4-RC-HARDEN`
-- **Objective:** Add OS-level network-namespace offline ONNX CI job on Linux (`ubuntu-latest`), set `neural-only` (`neural_weight = 1.0`) as default neural mode in `EnterpriseSearchOptions`, verify 64-query dataset integrity, and profile ONNX RSS/cold/warm/throughput metrics.
+- **Objective:** Add OS-level network-namespace offline ONNX CI job on Linux (`ubuntu-latest`), set `neural-only` (`neural_weight = 1.0`) as the selected ranking strategy when neural search is enabled (`use_neural: false` by default), verify 64-query dataset integrity, and profile ONNX RSS/cold/warm/throughput metrics.
 - **Files Modified:**
   - `.github/workflows/test.yml`
   - `crates/router-core/src/lib.rs`
@@ -184,4 +184,8 @@
   - `docs/release/v0.4/evidence/onnx-live-verification.json`
   - `docs/release/v0.4/evidence/onnx-live-verification.md`
   - `docs/release/v0.4/PROGRESS.md`
-- **Test Results:** PASS (local gates + Linux network-isolated CI pending push verification).
+- **Local Verification Results (Windows x86_64):** PASS (`cargo fmt --check`, `check --workspace`, `test --workspace`, `skill-ranking --features onnx` 8/8 + 1 ignored, `offline_onnx_integration` 1/1 + 1/1 `--ignored`, `clippy -D warnings`, `release` build, `npm run test:legacy-archive` 33/33, `parity-harness.mjs` 7/7). Windows local offline tests used `--no-network` + env guards and did not establish OS-level network isolation.
+- **GitHub Actions CI Results (Run `47283798727`, HEAD `6743f823689f317ab0d79fb49f6807b843ad5cdd`):**
+  - `Linux Strict Network-Isolated Offline ONNX Test` (Job `144876733993`, <https://github.com/callmetechnophile/skills/actions/runs/47283798727/job/144876733993>): **PASS** (`unshare -r -n` with `ip netns` fallback, network unavailability verified before tests).
+  - `Rust Core CI` (`ubuntu-latest` `144875480130`, `macos-latest` `144875480342`, `windows-latest` `144875480522`), `Rust Performance Benchmarks (RUST-AC-17)` (`144876734063`), and `Legacy V0.2 Reference Archive & Catalog Check` (`Node 20` `144875479916`, `Node 22` `144875480706`): **PASS**.
+  - `Optional Live ONNX Model Verification` (`144875482828`, `workflow_dispatch`-only): **SKIPPED**.

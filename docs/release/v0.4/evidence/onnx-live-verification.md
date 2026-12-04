@@ -21,10 +21,21 @@ cargo +stable-x86_64-pc-windows-gnu bench -p router-core --features onnx --bench
   - `vocab.txt`: `231,508` bytes (`SHA-256: 07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3`)
 - **Tokenizer & Pooling Configuration:** `wordpiece` (`BertTokenizer`, `do_lower_case: true`), `max_seq_len: 256`, `embedding_dimensions: 384`, `pooling: mean_attention_mask`, `normalize_l2: true`
 - **Inference Provider & Runtime:** `CPU` (`16` logical CPUs), `ort-2.0.0-rc.15 (onnxruntime-1.29.0)`
-- **Model Verification + Session Init Time:** `658.0 ms`
-- **Cold / Warm Single-Query Inference:** `125.3 ms` cold / `120.4 ms` warm P50
-- **Batch Embedding Throughput (`MAX_BATCH_SIZE = 64`, `MAX_SEQ_LEN = 256`):** `7.40 texts/sec`
-- **Memory Profiling (RSS):** `6.4 MB` baseline → `165.9 MB` after `OnnxEmbeddingProvider::load` → `165.9 MB` after single-query inference → `782.1 MB` peak during `batch_size = 64` evaluation (`1,249.8 MB` during cold `3,242`-skill embedding + SQLite indexing due to ORT CPU arena activations at `[64, 256, 384]`)
+- **Memory & Latency Measurements (workload-specific; not a universal memory requirement):**
+
+| Measurement | Reported Value | Workload / Provenance |
+|---|---:|---|
+| Baseline RSS | `6.4 MB` | Process before `ModelManager::verify_model` / `OnnxEmbeddingProvider::load` (`onnx-live-verification.json`) |
+| RSS after ONNX model load | `165.9 MB` | After loading `model.onnx` + `vocab.txt` + `ort::Session` (`onnx-live-verification.json`) |
+| RSS after single-query inference | `165.9 MB` | After cold + 10x warm single-query `embed_one` (`onnx-live-verification.json`) |
+| Batch evaluation peak RSS | `782.1 MB` | During `MAX_BATCH_SIZE = 64`, `MAX_SEQ_LEN = 256` synthetic batch evaluation with cached real-repo embeddings (`onnx-live-verification.json`) |
+| Cold 3,242-skill embedding + SQLite indexing peak RSS | `1,249.8 MB` | Observed in prior cold-start `v04_onnx_live_eval` run (`c4a976d6`) when embedding all `3,242` real skills from scratch; not a separate field in the latest `onnx-live-verification.json` |
+| Model/session initialization | `658.0 ms` | `ModelManager::verify_model` + `OnnxEmbeddingProvider::load` (`onnx-live-verification.json`) |
+| Cold single-query inference | `125.3 ms` | First `embed_one` call (`onnx-live-verification.json`) |
+| Warm single-query P50 | `120.4 ms` | Median of 10 `embed_one` calls (`onnx-live-verification.json`) |
+| Batch throughput | `7.40 texts/s` | `100` synthetic texts in `MAX_BATCH_SIZE = 64` chunks (`onnx-live-verification.json`) |
+
+- **Known Limitation:** Batch embedding at `MAX_BATCH_SIZE = 64`, `MAX_SEQ_LEN = 256` incurs high CPU arena memory (`782.1 MB`–`1,249.8 MB` peak RSS depending on corpus/batch workload). Single-query CLI inference against cached SQLite embeddings uses `165.9 MB` RSS.
 
 ## 2. Offline Inference Verification (`crates/router-cli/tests/offline_onnx_integration.rs`)
 
@@ -38,7 +49,14 @@ cargo +stable-x86_64-pc-windows-gnu test -p router-cli --features onnx --test of
 
 - `test_offline_missing_and_corrupt_model_fallback_is_honest`: Verified missing model dir and corrupted `model.onnx` both fail `model-verify` and fall back honestly (`fallback_used: true`, `mode_used: "lexical-bm25"`).
 - `test_live_offline_onnx_inference_and_determinism`: Verified installed `1110a243fdf4706b3f48f1d95db1a4f5529b4d41` model offline (`--no-network`, `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1`, `NO_PROXY=*`), `fallback_used: false`, `semantic > 0.1`, deterministic `relevanceScore` within `< 1e-5` across two independent subprocesses, and missing `ORT_DYLIB_PATH` fails cleanly without panicking and falls back to `lexical-bm25` (`fallback_used: true`).
-- **Platform Limitation:** Executed on Windows x86_64; Linux `unshare -r -n` network-namespace isolation was not executed on this Windows host. Instead, offline execution is enforced by `--no-network`, zero HTTP client usage in `skill-ranking::embedding_provider` (pure local `std::fs` + `ort` C-API), and `HF_HUB_OFFLINE=1` / `TRANSFORMERS_OFFLINE=1` / `NO_PROXY=*` subprocess guards.
+- **Windows-local verification:**
+  - ONNX inference and determinism were tested on Windows `x86_64` (`--no-network`, `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1`, `NO_PROXY=*`).
+  - Environment-level offline guards were used; this Windows execution did not establish OS-level network isolation.
+- **Linux CI verification:**
+  - Linux network-isolated offline ONNX integration passed in CI run `47283798727`, job `144876733993` (<https://github.com/callmetechnophile/skills/actions/runs/47283798727/job/144876733993>).
+  - The workflow uses `unshare -r -n` when available, with an `ip netns` fallback (`sudo ip netns`).
+  - The job checks network unavailability (`curl` to `https://huggingface.co` fails) before executing the offline integration tests.
+  - The pinned model (`sentence-transformers/all-MiniLM-L6-v2` @ `1110a243fdf4706b3f48f1d95db1a4f5529b4d41`) and `onnxruntime==1.24.4` are staged and SHA-256 verified before entering the isolated namespace.
 
 ## 3. Expanded Real-Repository Dataset (`benchmarks/v0.4/real_queries.json`)
 
@@ -79,7 +97,7 @@ cargo +stable-x86_64-pc-windows-gnu test -p router-cli --features onnx --test of
 ### Retrieval Fusion Diagnosis
 - **Root Cause:** Legacy `HybridLexicalAndNeural` max-normalized BM25 (`norm_bm25` up to `1.0`) while leaving unit-vector cosine similarity uncalibrated in `[0.2, 0.7]`, allowing single-keyword BM25 outliers to override strong semantic matches.
 - **Correction:** Added `HybridCalibrated` (min-max cosine calibration) and `HybridRrf` (`k = 60` Reciprocal Rank Fusion) in `HybridRetrievalBackend`, and switched `SkillRouter::search_catalogue` from legacy uncalibrated fusion to `HybridCalibrated`. On `eval`, `calibrated_w065` improved `MRR@10` from `0.410` to `0.607` (`+48%`), `Recall@10` from `0.600` to `0.758`, and `nDCG@10` from `0.418` to `0.607`.
-- **Strategy Conclusion:** On the 3,242-skill real repository corpus (where BM25 suffers from vocabulary mismatch on paraphrase/semantic queries), `neural_only` (`all-MiniLM-L6-v2`) remains the highest-performing strategy (`MRR@10 = 0.735` on `eval`, `0.842` on `tune`). Accordingly, `EnterpriseSearchOptions::default()` sets `neural_weight = 1.0` (`neural-only`) when `--neural` is active and valid ONNX inference is available, while `HybridCalibrated` / `HybridRrf` remain available when an explicit weight `< 1.0` or experimental mode is selected, and deterministic BM25 fallback is always preserved.
+- **Strategy Conclusion:** On the 3,242-skill real repository corpus (where BM25 suffers from vocabulary mismatch on paraphrase/semantic queries), `neural_only` (`all-MiniLM-L6-v2`) remains the highest-performing strategy (`MRR@10 = 0.735` on `eval`, `0.842` on `tune`). In `EnterpriseSearchOptions::default()`, `use_neural` is `false` and `neural_weight` is `1.0`, so **neural-only is the selected ranking strategy when neural search (`--neural`) is enabled and the ONNX model loads successfully**, with deterministic BM25 fallback when neural inference is unavailable. `HybridCalibrated` and `HybridRrf` remain available only as selectable alternatives (not the default).
 
 ## 4. Synthetic Dataset (`benchmarks/v0.4/queries.json`, `corpus_size = 100`, clearly separated from real-repo results)
 
