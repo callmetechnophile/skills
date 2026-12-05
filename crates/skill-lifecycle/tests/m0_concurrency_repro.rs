@@ -15,6 +15,7 @@ fn dummy_skill(id: &str) -> InstalledSkill {
         trust_status: "APPROVED".to_string(),
         installed_at: chrono::Utc::now(),
         last_verification: chrono::Utc::now(),
+        last_tx_id: None,
     }
 }
 

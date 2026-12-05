@@ -101,6 +101,8 @@ pub struct InstalledSkill {
     pub installed_at: DateTime<Utc>,
     #[serde(rename = "lastVerification")]
     pub last_verification: DateTime<Utc>,
+    #[serde(rename = "lastTxId", default, skip_serializing_if = "Option::is_none")]
+    pub last_tx_id: Option<String>,
 }
 
 fn default_unspecified() -> String {
@@ -539,10 +541,11 @@ impl InstalledTracker {
         }
 
         let ledger = self.load_ledger_unlocked()?;
-        let committed_in_ledger = ledger
-            .installed
-            .iter()
-            .any(|s| s.skill_id == tx.skill_id && s.content_hash == tx.expected_hash);
+        let committed_in_ledger = ledger.installed.iter().any(|s| {
+            s.skill_id == tx.skill_id
+                && s.content_hash == tx.expected_hash
+                && s.last_tx_id.as_deref() == Some(tx.tx_id.as_str())
+        });
 
         if tx.stage == TxStage::Committed || committed_in_ledger {
             let meta = std::fs::symlink_metadata(&dest_dir).map_err(|e| {
@@ -1369,6 +1372,33 @@ impl InstalledTracker {
                 )));
             }
 
+            if !options.force {
+                if let Some(existing) = locked_existing {
+                    if std::fs::symlink_metadata(&dest_abs_dir).is_ok() {
+                        let disk_hash = compute_directory_sha256(&dest_abs_dir).map_err(|e| {
+                            let _ = std::fs::remove_dir_all(&staging_dir);
+                            LifecycleError::TamperDetected(format!(
+                                "Cannot verify existing installation '{}': {}",
+                                skill_name, e
+                            ))
+                        })?;
+                        if disk_hash != existing.content_hash {
+                            let _ = std::fs::remove_dir_all(&staging_dir);
+                            return Err(LifecycleError::OverwriteRefused(format!(
+                                "Existing installed skill '{}' was modified locally (directory hash mismatch). Overwrite refused without --force.",
+                                skill_name
+                            )));
+                        }
+                    }
+                } else if std::fs::symlink_metadata(&dest_abs_dir).is_ok() {
+                    let _ = std::fs::remove_dir_all(&staging_dir);
+                    return Err(LifecycleError::OverwriteRefused(format!(
+                        "Untracked directory already exists at '{}'. Overwrite refused without --force.",
+                        dest_abs_dir.display()
+                    )));
+                }
+            }
+
             let had_existing_dir = dest_abs_dir.exists();
             let pending_tx = PendingTx {
                 tx_id: tx_id.to_string(),
@@ -1512,6 +1542,7 @@ impl InstalledTracker {
                 trust_status: worst_status.as_str().to_string(),
                 installed_at: Utc::now(),
                 last_verification: Utc::now(),
+                last_tx_id: Some(tx_id.to_string()),
             };
 
             #[cfg(test)]
@@ -2061,6 +2092,7 @@ mod tests {
             trust_status: "APPROVED".to_string(),
             installed_at: Utc::now(),
             last_verification: Utc::now(),
+            last_tx_id: None,
         };
 
         let ledger = LedgerFile {
@@ -2107,6 +2139,7 @@ mod tests {
             trust_status: "APPROVED".to_string(),
             installed_at: Utc::now(),
             last_verification: Utc::now(),
+            last_tx_id: None,
         };
 
         tracker
@@ -2159,6 +2192,7 @@ mod tests {
                     trust_status: "APPROVED".to_string(),
                     installed_at: Utc::now(),
                     last_verification: Utc::now(),
+                    last_tx_id: None,
                 },
                 InstalledSkill {
                     skill_id: "o/r:skill2".to_string(),
@@ -2173,6 +2207,7 @@ mod tests {
                     trust_status: "APPROVED".to_string(),
                     installed_at: Utc::now(),
                     last_verification: Utc::now(),
+                    last_tx_id: None,
                 },
                 InstalledSkill {
                     skill_id: "o/r:skill3".to_string(),
@@ -2187,6 +2222,7 @@ mod tests {
                     trust_status: "APPROVED".to_string(),
                     installed_at: Utc::now(),
                     last_verification: Utc::now(),
+                    last_tx_id: None,
                 },
             ],
         };
@@ -2321,6 +2357,7 @@ mod tests {
                     trust_status: "APPROVED".to_string(),
                     installed_at: Utc::now(),
                     last_verification: Utc::now(),
+                    last_tx_id: None,
                 },
                 InstalledSkill {
                     skill_id: "valid/newer:s".to_string(),
@@ -2335,6 +2372,7 @@ mod tests {
                     trust_status: "APPROVED".to_string(),
                     installed_at: Utc::now(),
                     last_verification: Utc::now(),
+                    last_tx_id: None,
                 },
                 InstalledSkill {
                     skill_id: "err/404:s".to_string(),
@@ -2349,6 +2387,7 @@ mod tests {
                     trust_status: "APPROVED".to_string(),
                     installed_at: Utc::now(),
                     last_verification: Utc::now(),
+                    last_tx_id: None,
                 },
             ],
         };
@@ -3273,6 +3312,7 @@ mod tests {
             trust_status: "APPROVED".to_string(),
             installed_at: Utc::now(),
             last_verification: Utc::now(),
+            last_tx_id: None,
         };
         tracker.record_installation(rec, false).unwrap();
         v1_hash
@@ -3529,6 +3569,106 @@ mod tests {
         tracker.recover().unwrap();
         assert_eq!(compute_directory_sha256(&dest_dir).unwrap(), v1_hash);
         assert_eq!(tracker.verify_skills().unwrap().intact, 1);
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_crashed_same_hash_reinstall_rolls_back_to_backup() {
+        let temp_dir =
+            std::env::temp_dir().join(format!("test_same_hash_crash_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&temp_dir).unwrap();
+        let tracker = create_test_tracker(&temp_dir);
+        let v1_hash = seed_existing_v1_skill(&temp_dir, &tracker);
+
+        // Simulate a reinstall at the exact same content hash that crashed after
+        // moving dest_dir -> backup_dir, BEFORE moving staging_dir -> dest_dir.
+        let dest_dir = temp_dir.join(".agents/skills/demo");
+        let backup_dir = temp_dir.join(".agents/skills/.backup.tx_same");
+        let staging_dir = temp_dir.join(".agents/skills/.staging.tx_same");
+        std::fs::rename(&dest_dir, &backup_dir).unwrap();
+        std::fs::create_dir_all(&staging_dir).unwrap();
+        std::fs::write(staging_dir.join("SKILL.md"), "staged").unwrap();
+
+        let pending = PendingTx {
+            tx_id: "tx_same".to_string(),
+            stage: TxStage::Prepared,
+            skill_id: "owner/repo:skills/demo".to_string(),
+            dest_rel_dir: ".agents/skills/demo".to_string(),
+            staging_rel_dir: ".agents/skills/.staging.tx_same".to_string(),
+            backup_rel_dir: ".agents/skills/.backup.tx_same".to_string(),
+            had_existing_dir: true,
+            expected_hash: v1_hash.clone(),
+        };
+        tracker.write_tx_intent_unlocked(&pending).unwrap();
+
+        // Must restore backup_dir -> dest_dir instead of misclassifying as Committed
+        tracker.recover().unwrap();
+        assert!(!tracker.tx_intent_path().exists());
+        assert!(!backup_dir.exists());
+        assert!(!staging_dir.exists());
+        assert_eq!(compute_directory_sha256(&dest_dir).unwrap(), v1_hash);
+        assert_eq!(tracker.verify_skills().unwrap().intact, 1);
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[tokio::test]
+    async fn test_stage8_toctou_rejects_untracked_dest_appearing_before_lock() {
+        let temp_dir =
+            std::env::temp_dir().join(format!("test_stage8_toctou_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&temp_dir).unwrap();
+        let tracker = create_test_tracker(&temp_dir);
+
+        // Hold the exclusive lock on another thread while install_skill passes Stage 6/7,
+        // create an untracked dest_dir before releasing the lock, and verify Stage 8 rejects it.
+        let dest_dir = temp_dir.join(".agents/skills/demo");
+        let (tx_locked, rx_locked) = std::sync::mpsc::channel::<()>();
+        let (tx_release, rx_release) = std::sync::mpsc::channel::<()>();
+        let root_clone = temp_dir.clone();
+        let holder = std::thread::spawn(move || {
+            let t = InstalledTracker::new(&root_clone);
+            t.with_exclusive_lock(|| {
+                tx_locked.send(()).unwrap();
+                rx_release.recv().unwrap();
+                std::fs::create_dir_all(root_clone.join(".agents/skills/demo")).unwrap();
+                std::fs::write(
+                    root_clone.join(".agents/skills/demo/SKILL.md"),
+                    "# Untracked concurrent dir\n",
+                )
+                .unwrap();
+                Ok(())
+            })
+            .unwrap();
+        });
+        rx_locked.recv().unwrap();
+
+        let opts = InstallOptions {
+            repo: "owner/repo".to_string(),
+            skill: "demo".to_string(),
+            force: false,
+            ..Default::default()
+        };
+        let hooks = v2_install_hooks();
+        let release_thread = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(80));
+            tx_release.send(()).unwrap();
+        });
+
+        let err = tracker
+            .install_skill_with_hooks(&opts, hooks)
+            .await
+            .unwrap_err();
+        release_thread.join().unwrap();
+        holder.join().unwrap();
+
+        assert!(matches!(err, LifecycleError::OverwriteRefused(_)));
+        assert!(dest_dir.is_dir());
+        assert_eq!(
+            std::fs::read_to_string(dest_dir.join("SKILL.md")).unwrap(),
+            "# Untracked concurrent dir\n"
+        );
+        assert!(tracker.list_skills().unwrap().is_empty());
 
         let _ = std::fs::remove_dir_all(&temp_dir);
     }
