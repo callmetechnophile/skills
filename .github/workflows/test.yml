@@ -90,6 +90,11 @@ jobs:
       - name: Run Archived V0.2 Reference Suite
         run: npm run test:legacy-archive
 
+      - name: Router Skill Index Validation
+        run: |
+          npm run verify:router
+          npm run test:router
+
       - name: Catalog Manifest Integrity Check
         run: |
           node -e '

@@ -188,6 +188,7 @@ cargo run -q -p router-cli -- find "postgres" --limit 5 --json
 ## 8. Configuration and Data Management
 
 - **Skill Catalogue Directories:** `skills/community/<skill-id>/SKILL.md` and `skills/core/<skill-id>/SKILL.md` (`3,242` verified skills).
+- **Authoritative Skill Discovery Index:** [router.md](router.md) (`3,242` indexed skills; regenerated via `node scripts/router-index.mjs --generate` and validated via `npm run verify:router`).
 - **JSON & SQLite Catalogue:** `catalog/skillsdirectory-index.json` and `catalog/skills.db` (SQLite WAL + FTS5 + `skill_embeddings`).
 - **Installed Skills & Transaction State:** `.agents/skills/<skill>/`, `.installed-skills.json` (ledger), `<ledger>.lock` (advisory lock), and `.skill-router-tx.json` (crash-recovery intent).
 - **Environment Variables:**
@@ -242,6 +243,7 @@ CI (`.github/workflows/test.yml`) runs across `ubuntu-latest`, `macos-latest`, a
 - `node scripts/parity-harness.mjs` (`RUST-AC-16`)
 - `cargo bench -p router-core --bench router_benchmarks -- --enforce-thresholds` (`RUST-AC-17`)
 - `npm run test:legacy-archive` on Node 20 and Node 22 (`tests/legacy-v0.2-reference/`)
+- `npm run verify:router` and `npm run test:router` (validates [router.md](router.md) skill index synchronization, metadata completeness, and drift detection)
 - `Linux Strict Network-Isolated Offline ONNX Test` (runs inside an isolated Linux network namespace)
 - `Optional Live ONNX Model Verification` (manual `workflow_dispatch` only; skipped on push/PR)
 - Annotation pipeline validation: `python benchmarks/v0.5/annotation_package/validate_package.py` and `python benchmarks/v0.5/annotation_package/test_annotation_pipeline.py -v`

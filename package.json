@@ -5,7 +5,9 @@
   "type": "module",
   "scripts": {
     "test": "node scripts/parity-harness.mjs",
-    "test:legacy-archive": "node --test tests/legacy-v0.2-reference/tests/**/*.test.mjs"
+    "test:legacy-archive": "node --test tests/legacy-v0.2-reference/tests/**/*.test.mjs",
+    "verify:router": "node scripts/router-index.mjs --check",
+    "test:router": "node --test scripts/router-index.test.mjs"
   },
   "engines": {
     "node": ">=20"
