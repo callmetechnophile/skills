@@ -1,8 +1,8 @@
 {
   "package_version": "1.2.0",
   "builder_version": "1.2.0",
-  "git_commit": "4515f6543102043f384f0d3d9e35776873927e54",
-  "generated_at_utc": "2026-12-05T22:19:48Z",
+  "git_commit": "d899b8686ac6b33c90752a24ce43339aa3334e40",
+  "generated_at_utc": "2026-12-05T22:33:48Z",
   "source_dataset": "benchmarks/v0.5/real_queries_v3.json",
   "source_dataset_sha256": "57d0e7f964bd6676a7ae883ddf50cd6fdbe269681b5dbbdb32fe8e82269d9fe3",
   "evaluation_evidence": "docs/release/v0.5/evidence/m3-retrieval-eval.json",

@@ -1,198 +1,281 @@
-# Automatic Agent Skill Router V0.3 (Rust Core)
+# Skill Router
 
-A high-performance, 13-crate Rust skill discovery, multi-factor ranking, trust verification, activation planning, and workflow orchestration engine for AI agent runtimes (`antigravity`, `claude-code`, `codex`, `cursor`, `gemini-cli`, `copilot`).
+**A 13-crate Rust CLI and library workspace for deterministic task triage, skill catalogue indexing, hybrid lexical/neural retrieval, static trust scanning, and crash-recoverable skill lifecycle management.**
 
 ---
 
-## 1. Architecture Overview
+## 1. Project Identity
 
-The Rust V0.3 workspace (`skill-router`) executes the end-to-end routing and lifecycle pipeline as a self-contained native binary:
+- **Project Name:** Skill Router (`skill-router` CLI / `router-core` workspace)
+- **Technical Description:** Native Rust workspace for decomposing developer tasks, indexing and searching large skill catalogues (`3,242+` skills), scanning third-party skill instructions for security risks, and managing cross-process-safe local skill installations.
+- **Problem Statement:** AI coding agents need reliable, low-latency, offline-capable discovery and safe installation of domain-specific skills without silent ledger corruption, unbounded embedding memory spikes, or unvetted remote code execution.
+- **Intended Users:** AI agent runtime integrators (`antigravity`, `claude-code`, `codex`, `cursor`, `gemini-cli`, `copilot`), CLI developers, and retrieval/reliability researchers.
+- **Current Development Version:** Cargo workspace `0.3.0` (`V0.5` engineering milestones merged on `main`; `v0.5.0` release tag **not yet created** pending `V0.5-AC-08`).
+- **Repository:** https://github.com/callmetechnophile/skills
+- **License:** `Apache-2.0` (verified in `Cargo.toml`)
 
-```text
-USER TASK
-    │
-    ▼
-Task Normalization & Domain Detection (`task-intelligence`)
-    │
-    ▼
-Sort-the-Issue Triage & Complexity Analysis (`LOW` / `MEDIUM` / `HIGH`)
-    │
-    ▼
-Component-Bounded Work Package Decomposition & Dependency DAG (`agent-orchestrator`)
-    │
-    ▼
-Multi-Registry Discovery (Local, Installed, SkillsDirectory) (`skill-discovery`)
-    │
-    ▼
-Hybrid Ranking (BM25 + Semantic Cosine + 5-Factor Weighted Reranking) (`skill-ranking`)
-    │
-    ▼
-Static Security & Trust Scanner (Exfiltration, Overrides, Destructive Commands) (`skill-security`)
-    │
-    ▼
-Exact Upstream Directory Resolution (GitHub Tree Inspection) (`skill-discovery`)
-    │
-    ▼
-Workflow Mode Selection (Mode A Single, Mode B Multi, Mode C Sequential Fallback)
-    │
-    ▼
-Skill Activation Planning & SHA-256 Directory Integrity Verification (`skill-activation`, `skill-lifecycle`)
+---
+
+## 2. Engineering Overview
+
+Skill Router operates as a single compiled native binary (`skill-router`) backed by 13 modular Rust crates:
+
+- **Implemented:**
+  - Task normalization, complexity scoring, and component-bounded work-package decomposition (`sort`, `route`).
+  - Multi-source skill discovery across local directories, `.installed-skills.json`, `catalog/skillsdirectory-index.json`, and SQLite FTS5 (`catalog/skills.db`).
+  - Hybrid ranking with BM25 lexical scoring, character 3-gram similarity, optional local ONNX neural embeddings (`all-MiniLM-L6-v2`), RRF, and calibrated score fusion, with deterministic offline BM25 fallback.
+  - Static trust scanning (`TrustScanner` / `TrustPolicy`) and canonical length-prefixed SHA-256 directory verification.
+  - Cross-process `fd-lock` advisory locking, `.skill-router-tx.json` crash recovery, and dangling-symlink-safe rollback (`install-skill`, `verify-skills`, `list-skills`, `check-updates`).
+- **Planned / Deferred:**
+  - `V0.5-AC-08`: Independent blinded human relevance annotation (`NOT VERIFIED`).
+  - `V0.6` ([Issue #8](https://github.com/callmetechnophile/skills/issues/8)): Absolute retrieval confidence calibration and out-of-domain query abstention.
+  - `OPT-03`: Optional `ratatui` TUI (deferred).
+
+---
+
+## 3. Architecture
+
+### Workspace Crates (13 Members)
+
+| Crate | Responsibility | Key Interfaces | Internal Dependencies | Pipeline Position |
+|---|---|---|---|---|
+| `task-intelligence` | Task normalization & complexity scoring (`LOW`/`MEDIUM`/`HIGH`) | `TaskNormalizer`, `ComplexityAnalyzer` | None | Stage 1 (Triage) |
+| `issue-analyzer` | Component-bounded issue decomposition (`sort-the-issue`) | `IssueSorter` | `task-intelligence` | Stage 2 (Decompose) |
+| `skill-registry` | `SKILL.md` frontmatter parsing, canonical directory SHA-256, store traits | `SkillMetadata`, `CatalogueStore`, `IndexBuilder`, `compute_directory_sha256` | None | Core Data / Traits |
+| `skill-discovery` | Local, installed, GitHub tree, and SQLite FTS5 catalogue search/sync | `LocalRegistry`, `SqliteCatalogueStore`, `DirectoryResolver` | `skill-registry` | Stage 3 (Discover) |
+| `skill-ranking` | BM25, 3-gram, ONNX embedding provider, hybrid fusion backends | `LexicalMatcher`, `HybridRetrievalBackend`, `EmbeddingProvider`, `ModelManager` | `skill-registry` | Stage 4 (Rank) |
+| `skill-security` | Static prompt-injection, exfiltration, and destructive-command scanner | `TrustScanner`, `TrustPolicy` | `skill-registry` | Stage 5 (Trust Gate) |
+| `skill-activation` | Activation planning and directory hash verification | `ActivationPlanner` | `skill-registry`, `skill-security` | Stage 6 (Activate) |
+| `skill-lifecycle` | Cross-process `fd-lock`, transactional install/rollback, `recover()` | `InstalledTracker`, `InstallOptions` | `skill-registry`, `skill-discovery`, `skill-security` | Lifecycle / Persistence |
+| `agent-orchestrator` | Dependency DAG topological scheduling & mode selection (A/B/C) | `DependencyGraph` | None | Stage 7 (Schedule) |
+| `runtime-adapters` | Target runtime configuration formatting (`antigravity`, `codex`, etc.) | `RuntimeAdapter` | None | Stage 8 (Adapt) |
+| `execution-engine` | Multi-wave execution plan formatting & handoff | `ExecutionEngine` | `agent-orchestrator`, `runtime-adapters` | Stage 9 (Execute Plan) |
+| `router-core` | End-to-end orchestration, `search_catalogue()`, bounded chunk indexing | `SkillRouter`, `RouteOptions`, `EnterpriseSearchResult` | All 11 domain crates above | Facade / Orchestrator |
+| `router-cli` | Clap CLI binary (`skill-router`) | `Cli`, `Commands` | `router-core` + domain crates | CLI Entrypoint |
+
+### Data Flow
+
+```mermaid
+flowchart LR
+    Q["User Task / Query"] --> TI["task-intelligence + issue-analyzer"]
+    TI --> SD["skill-discovery (Local / JSON / SQLite FTS5)"]
+    SD --> SR["skill-ranking (BM25 / 3-gram / Optional ONNX)"]
+    SR --> SS["skill-security (TrustScanner / TrustPolicy)"]
+    SS --> SA["skill-activation + agent-orchestrator"]
+    SA --> EE["execution-engine + runtime-adapters"]
+    EE --> OUT["CLI / JSON Output"]
+    SL["skill-lifecycle (fd-lock + .skill-router-tx.json)"] -.-> SD
 ```
 
 ---
 
-## 2. Installation & Prerequisites
+## 4. Retrieval Architecture
 
-- **Rust Toolchain:** `stable` (with `cargo`, `clippy`, `rustfmt`)
-- **Node.js (Test/Parity Harness Only):** `>= 20.0.0` (used only for the `RUST-AC-16` cross-engine differential parity harness and `tests/legacy-v0.2-reference/` archive)
+- **SQLite FTS5 + BM25:** `SqliteCatalogueStore` (`rusqlite` `0.32` with `bundled` SQLite, WAL mode, `5000 ms` busy timeout) indexes skill names, descriptions, and tags for fast lexical retrieval (`LexicalMatcher`).
+- **Optional ONNX Runtime (`--features onnx`):** Uses `ort` (`2.0.0-rc.15`, `load-dynamic` CPU) with `WordPieceTokenizer` (`MAX_SEQ_LEN = 256`, `MAX_INPUT_BYTES = 16 KB`, `MAX_WORD_CHARS = 200`) and dynamic per-batch `seq_len` padding (`DEFAULT_INDEX_BATCH_SIZE = 16`).
+- **Pinned Default Model:** `sentence-transformers/all-MiniLM-L6-v2` (revision `1110a243fdf4706b3f48f1d95db1a4f5529b4d41`, Apache-2.0, `model.onnx` SHA-256 `6fd5d72fe4589f189f8ebc006442dbb529bb7ce38f8082112682524616046452`). Models are **never auto-downloaded**; they must be explicitly installed and verified via `model-install` and `model-verify`.
+- **Hybrid Modes & Fallback:** Supports `LexicalOnly`, `HybridLexicalAndNgram`, `HybridLexicalAndNeural`, `HybridRrf`, and `HybridCalibrated`. If ONNX is not compiled, `ORT_DYLIB_PATH` is missing, or the model fails SHA-256 verification, `HybridRetrievalBackend` falls back deterministically to BM25 and records `fallback_used = true` with `fallback_reason`.
+- **Confidence Calibration Limitation (V0.6 Scope):** `HybridCalibrated` applies per-query min-max normalization over the candidate pool's semantic scores (`cal_sem = ((raw_sem - min_sem) / sem_span).clamp(0.0, 1.0)`) plus a `0.35` verified/compatible floor. These scores are **relative ranking scores, not calibrated probabilities**, and can assign `0.7525–0.9473` `top1_score` to out-of-domain negative queries. Absolute confidence calibration and abstention are tracked for V0.6 in [Issue #8](https://github.com/callmetechnophile/skills/issues/8).
+
+---
+
+## 5. Installation and Prerequisites
+
+Skill Router is currently **installed from source** (no prebuilt binary releases are published).
+
+### Supported Operating Systems (CI-Verified)
+- **Linux** (`ubuntu-latest`)
+- **macOS** (`macos-latest`)
+- **Windows** (`windows-latest`)
+
+### Prerequisites
+- **Rust Toolchain:** `stable` (Edition `2021`, with `cargo`, `rustfmt`, `clippy`)
+- **Git**
+- **SQLite / FTS5:** Bundled via `rusqlite` (`features = ["bundled"]`); no system SQLite installation required.
+- **Node.js `>= 20` (Optional, tests/parity only):** Required only for `npm run test:legacy-archive` and `scripts/parity-harness.mjs`.
+- **Python `>= 3.10` (Optional, annotation pipeline only):** Required only for `benchmarks/v0.5/annotation_package/` scripts.
+- **ONNX Runtime (Optional, `--features onnx` only):** Shared library (`libonnxruntime.so` / `libonnxruntime.dylib` / `onnxruntime.dll`) pointed to by `ORT_DYLIB_PATH`.
+
+### Optional Offline ONNX Setup
+```bash
+# 1. Point ort (load-dynamic) to your ONNX Runtime shared library
+export ORT_DYLIB_PATH=/path/to/libonnxruntime.so   # Windows PowerShell: $env:ORT_DYLIB_PATH="C:\path\to\onnxruntime.dll"
+
+# 2. Build with ONNX support
+cargo build --release -p router-cli --features onnx
+
+# 3. Install & verify local model artifacts (never auto-downloaded)
+./target/release/skill-router model-install \
+  --model-file ./model.onnx \
+  --vocab-file ./vocab.txt \
+  --sha256 6fd5d72fe4589f189f8ebc006442dbb529bb7ce38f8082112682524616046452 \
+  --revision 1110a243fdf4706b3f48f1d95db1a4f5529b4d41 \
+  --license Apache-2.0
+./target/release/skill-router model-verify
+```
+
+### Troubleshooting
+- **ONNX runtime not found at runtime:** Ensure `ORT_DYLIB_PATH` points directly to the `onnxruntime` dynamic library file (`onnxruntime.dll`, `libonnxruntime.so`, or `libonnxruntime.dylib`).
+- **Windows symbolic-link tests skipped:** Creating OS symlinks on Windows requires Developer Mode or `SeCreateSymbolicLinkPrivilege`; symlink tests skip gracefully when unprivileged.
+- **Network-disabled runs:** Pass `--no-network` to `skill-router` CLI commands to disable all upstream HTTP calls.
+
+---
+
+## 6. Build from Source
 
 ```bash
 git clone https://github.com/callmetechnophile/skills.git
 cd skills
+rustc --version
+cargo --version
+
+# Format, check, lint, test, and build
+cargo fmt --all -- --check
+cargo check --workspace --all-targets
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test --workspace
 cargo build --release -p router-cli
-cargo test --workspace
+
+# Optional ONNX build & checks
+cargo test -p skill-ranking --features onnx
+cargo check -p router-cli --features onnx
 ```
 
 ---
 
-## 3. CLI Commands & Usage (`skill-router`)
+## 7. CLI Usage and Examples
 
-Run via `cargo run -p router-cli -- ...` or the compiled `skill-router` binary:
+Inspect all options via `cargo run -p router-cli -- --help` (or `skill-router --help`).
 
-### 3.1 Task Triage (`sort`)
-Decomposes an engineering prompt into testable requirements, risks, unknowns, and component work packages:
+### Global Options
+- `--root <ROOT>`: Workspace root directory (default: `.`)
+- `--json`: Emit machine-readable JSON
+- `--workflow <WORKFLOW>`: `auto`, `single`, or `multi` (default: `auto`)
+- `--agent <AGENT>`: Target agent runtime (default: `antigravity`)
+- `--no-network`: Disable remote network requests
+- `-h, --help`, `-V, --version`
+
+### Available Subcommands
+- `sort`: Execute mandatory sort-the-issue triage
+- `route`: Route task through triage, ranking, security, and activation planning (also default when positional `TASK_WORDS` are passed)
+- `find`: Find and rank skills across local and remote registries
+- `sync-catalog`: Synchronize skills directory catalog
+- `index`: Index local and JSON skills into SQLite FTS5 catalogue (`--rebuild`)
+- `search`: Search SQLite FTS5 catalogue with bounded hybrid/neural reranking (`--ngram`, `--neural`)
+- `catalog-stats`: Show SQLite catalogue and index statistics
+- `model-info`: Show local ONNX embedding model configuration and status
+- `model-verify`: Verify local ONNX model manifest and SHA-256 checksum
+- `model-install`: Install local ONNX model and vocab after SHA-256 verification
+- `install-skill`: Install skill from upstream repository (**dry-run by default** unless `--execute` is passed)
+- `list-skills`: List installed skills from `.installed-skills.json`
+- `verify-skills`: Verify cryptographic integrity of installed skills
+- `check-updates` (alias `update-skills`): Read-only upstream update check
+
+### Minimal End-to-End Example
 ```bash
-# Human-readable output
-skill-router sort "Fix authentication failures in Postgres"
+# 1. Triage a task
+cargo run -q -p router-cli -- sort "Optimize Postgres query latency" --json
 
-# Machine-readable JSON output
-skill-router sort "Build an application with frontend, backend, database, and auth" --json
-```
+# 2. Route end-to-end offline
+cargo run -q -p router-cli -- route "Optimize Postgres query latency" --no-network --json
 
-### 3.2 End-to-End Task Routing (`route`)
-Triages the task, discovers candidate skills, assesses trust, plans activation, and creates execution schedule:
-```bash
-skill-router route "Build a full-stack platform with frontend and database" --agent antigravity
-
-# Machine-readable JSON execution plan (offline mode)
-skill-router route "Optimize SQL queries" --json --no-network
-```
-
-### 3.3 Skill Discovery (`find`)
-Searches across local repository skills, installed workspace skills, and the remote catalogue using hybrid ranking:
-```bash
-skill-router find "React performance optimization"
-skill-router find "database migration" --json --limit 5
-```
-
-### 3.4 Catalogue Synchronization (`sync-catalog`)
-Synchronizes public skill metadata from SkillsDirectory with pagination and interrupted-session resumption:
-```bash
-skill-router sync-catalog
-skill-router sync-catalog --limit 50
-skill-router sync-catalog --reset
-```
-
-### 3.5 Exact Skill Installation (`install-skill`)
-Resolves the exact upstream skill directory from the repository tree before verifying and installing the skill directory at a pinned commit SHA. **Dry-run by default.**
-```bash
-# Plan installation (dry-run):
-skill-router install-skill --repo owner/repo --skill exact-skill-folder --dry-run
-
-# Execute installation after reviewing license and source:
-skill-router install-skill --repo owner/repo --skill exact-skill-folder --execute
-```
-
-### 3.6 Installed Skill Lifecycle (`list-skills`, `verify-skills`, `check-updates`)
-Persistently tracks installed skills in `.installed-skills.json` and guards against silent modification:
-```bash
-# List all recorded skills:
-skill-router list-skills
-
-# Verify cryptographic directory hashes and scan for modifications:
-skill-router verify-skills
-
-# Check for upstream updates (read-only):
-skill-router check-updates
-```
-
-### 3.7 Enterprise SQLite Catalogue & Local ONNX Models (V0.4)
-Index skills into SQLite (`catalog/skills.db`, WAL + FTS5) for bounded 100k+ search and optionally configure local CPU ONNX embeddings (`--features onnx`):
-```bash
-# Build/update SQLite FTS5 catalogue from local skills and JSON index
-skill-router index --rebuild
-
-# View SQLite catalogue and index statistics
-skill-router catalog-stats --json
-
-# Search SQLite FTS5 catalogue with bounded hybrid reranking (falls back to BM25 if ONNX is unavailable)
-skill-router search "postgres query optimization" --ngram --json
-skill-router search "postgres query optimization" --neural --no-network --json
-
-# Explicit local ONNX model management (never auto-downloads)
-# Note: `ort` uses `load-dynamic`; set ORT_DYLIB_PATH if onnxruntime is not in system PATH
-# Pinned default model: sentence-transformers/all-MiniLM-L6-v2
-#   revision: 1110a243fdf4706b3f48f1d95db1a4f5529b4d41 (Apache-2.0)
-#   model.onnx sha256: 6fd5d72fe4589f189f8ebc006442dbb529bb7ce38f8082112682524616046452
-skill-router model-info
-skill-router model-install --model-file ./model.onnx --vocab-file ./vocab.txt --sha256 <64-hex-sha256>
-skill-router model-verify
-
-# Optional live-model retrieval quality & latency evaluation (requires ORT_DYLIB_PATH & installed model)
-cargo bench -p router-core --features onnx --bench v04_onnx_live_eval -- --enforce-live
+# 3. Search local skills
+cargo run -q -p router-cli -- find "postgres" --limit 5 --json
 ```
 
 ---
 
-## 4. Key Subsystems
+## 8. Configuration and Data Management
 
-### 4.1 Hybrid Ranking Engine
-Rank candidates using a 5-factor normalized score breakdown:
-1. **Task Relevance (40%):** BM25 lexical token overlap + semantic vector similarity.
-2. **Capability Completeness (20%):** Presence of descriptions, metadata, tags, and instructions.
-3. **Provenance & Maintenance (15%):** Author reputation, verified flags, logarithmic star bonus.
-4. **Security & Trust (15%):** Static scan trust status.
-5. **Runtime Compatibility (10%):** Target agent runtime support.
-
-### 4.2 Security & Trust Model
-Treats all third-party skills as untrusted input.
-- **Trust States:** `UNSCANNED`, `SCANNING`, `APPROVED`, `RESTRICTED`, `REJECTED`, `QUARANTINED`.
-- **Static Rules:** Blocks prompt injection / developer instruction overrides, credential exfiltration, destructive shell operations (`rm -rf /`), base64 obfuscation, and unvetted downloads piped to shells.
-- **Cryptographic Hashes:** Calculates canonical length-prefixed SHA-256 digests for all installed skill directories and loaded instructions.
-
-### 4.3 Orchestration & Workflow Modes
-- **Mode A (Single-agent):** For isolated, low-complexity tasks (`total_score <= 3`).
-- **Mode B (Multi-agent):** For complex tasks with independent work packages when host subagent spawning is active.
-- **Mode C (Sequential Fallback):** When multi-agent workflow is requested or needed, but the current runtime environment is single-session, the router schedules work packages sequentially in topological dependency order without falsely claiming parallel execution.
+- **Skill Catalogue Directories:** `skills/community/<skill-id>/SKILL.md` and `skills/core/<skill-id>/SKILL.md` (`3,242` verified skills).
+- **JSON & SQLite Catalogue:** `catalog/skillsdirectory-index.json` and `catalog/skills.db` (SQLite WAL + FTS5 + `skill_embeddings`).
+- **Installed Skills & Transaction State:** `.agents/skills/<skill>/`, `.installed-skills.json` (ledger), `<ledger>.lock` (advisory lock), and `.skill-router-tx.json` (crash-recovery intent).
+- **Environment Variables:**
+  - `ORT_DYLIB_PATH`: Path to ONNX Runtime shared library (`ort` `load-dynamic`).
+  - `SKILL_ROUTER_MODEL_DIR`: Override local ONNX model storage directory.
+  - `SKILL_ROUTER_LOCK_TIMEOUT_MS`: Override advisory lock acquisition timeout (default `10000 ms`).
+  - `SKILL_ROUTER_GITHUB_API_BASE`: Override GitHub API base URL (used in tests/mirrors).
 
 ---
 
-## 5. Testing, Parity & Benchmarks
+## 9. Performance and Evaluation
 
-Run the Rust workspace test suite, differential parity harness, and performance benchmarks:
-```bash
-# Rust unit and integration tests across all 13 crates
-cargo test --workspace
+### Bounded Cold ONNX Indexing (V0.5 M2)
+Measured on Windows 11 (`AMD Ryzen 7 250`, `23.31 GB RAM`, `rustc 1.100.0`, `onnxruntime-1.29.0`, `all-MiniLM-L6-v2`, `3,242` skills, clean cold cache; see [m2-comparison.md](docs/release/v0.5/evidence/m2-comparison.md)):
 
-# Cross-engine differential JSON-schema parity harness (RUST-AC-16)
-node scripts/parity-harness.mjs --rust-bin target/debug/skill-router
+| Metric | M0 Baseline (`batch=64`, fixed `seq_len=256`) | M2 Bounded (`batch=16`, dynamic `seq_len`) | Delta |
+|---|---|---|---|
+| **Peak RSS** | `1,114.54 MB` | **`173.21 MB`** | **`-84.5%`** (Budget: `<= 512 MB`) |
+| **Cold Embedding + SQLite Persistence** | `426.8 s` | **`73.83 s`** | **`5.78x` faster** |
+| **Throughput** | `7.60 texts/s` | **`43.91 texts/s`** | **`+478%`** |
+| **SQLite DB Size** | `10,842,112 bytes` | `9,523,200 bytes` | `-1,318,912 bytes` |
+| **Cold / Warm P50 Single Query** | `132.70 ms` / `123.04 ms` | `6.73 ms` / `5.78 ms` | `19.72x` / `21.29x` faster |
 
-# Enforced performance benchmarks (RUST-AC-17: Cold start P95 < 20ms, BM25 10k P95 < 50ms)
-cargo bench -p router-core --bench router_benchmarks -- --enforce-thresholds
-```
+### Retrieval Evaluation (Provisional — `V0.5-AC-08: NOT VERIFIED`)
+- **Dataset:** `benchmarks/v0.5/real_queries_v3.json` (`SHA-256: 57d0e7f964bd6676a7ae883ddf50cd6fdbe269681b5dbbdb32fe8e82269d9fe3`)
+- **Splits:** `96` total queries — `60` `tune` (`57` positive, `3` negative) and `36` held-out `eval` (`33` positive, `3` negative).
+- **Held-out `eval` (`36` queries, `mean ± 1.96 * std_err`, provisional author-curated labels; see [m3-retrieval-eval.md](docs/release/v0.5/evidence/m3-retrieval-eval.md)):**
+  - `bm25`: `MRR@10 = 0.464 ± 0.135`, `Rec@10 = 0.551 ± 0.128`, `nDCG@10 = 0.428 ± 0.106`, `P50 = 12.21 ms`
+  - `neural_only`: `MRR@10 = 0.735 ± 0.111`, `Rec@10 = 0.874 ± 0.073`, `nDCG@10 = 0.742 ± 0.082`, `P50 = 21.80 ms`
+  - `calibrated_w065`: `MRR@10 = 0.659 ± 0.114`, `Rec@10 = 0.793 ± 0.095`, `nDCG@10 = 0.661 ± 0.085`, `P50 = 22.15 ms`
 
-### Legacy V0.2 Reference Archive (`tests/legacy-v0.2-reference/`)
-The obsolete Node.js V0.2 runtime (`src/` and legacy `scripts/*.mjs`) has been retired from production and archived under `tests/legacy-v0.2-reference/` exclusively as a historical parity oracle for `RUST-AC-16`. You can still run the archived V0.2 reference test suite via:
-```bash
-npm run test:legacy-archive
-```
+> **Important:** These retrieval metrics are **provisional** on an author-curated dataset and **must not** be presented as independently human-validated until `V0.5-AC-08` is completed using `benchmarks/v0.5/annotation_package/`.
 
 ---
 
-## 6. Release Roadmap
+## 10. Reliability and Lifecycle Guarantees
 
-- **V0.1 (Legacy Prototype):** Initial proof-of-concept exploring keyword discovery and basic routing.
-- **V0.2 (Node.js Baseline — Retired/Archived):** Historical baseline archived under `tests/legacy-v0.2-reference/` for parity verification (`RUST-AC-19`). Tag: `v0.2.0`.
-- **V0.3 (Rust Core Engine):** Production 13-crate Cargo workspace (`router-core`, `task-intelligence`, `issue-analyzer`, `skill-registry`, `skill-discovery`, `skill-ranking`, `skill-security`, `skill-activation`, `agent-orchestrator`, `runtime-adapters`, `skill-lifecycle`, `execution-engine`, `router-cli`) providing native CLI distribution (`0.3.0` workspace/CLI package line; `0.3.3` release patch), sub-1ms cold start, and sub-50ms 10k-skill BM25 search.
-- **V0.4 (Enterprise & Local Neural Models — Merged):** Adds `CatalogueStore` / `SqliteCatalogueStore` (`rusqlite` `bundled`, WAL, FTS5, 100k+ scale), `IndexBuilder`, `RetrievalBackend`, `EmbeddingProvider` + optional `--features onnx` (`ort` `load-dynamic` CPU inference for `all-MiniLM-L6-v2` with explicit SHA-256 verification and deterministic BM25 fallback), and reproducible 1k/10k/100k benchmarks in `benchmarks/v0.4/`. Optional `ratatui` TUI (`OPT-03`) remains deferred. Merged to `main` as `c1ba5f828b4a83c36623d5bad91cce2a79b1998f`.
-- **V0.5 (Reliability & Resource Efficiency — Implementation Complete; Release Review):** Cross-process lifecycle locking/recovery, bounded-memory ONNX indexing, expanded retrieval evaluation, and cross-platform CI are complete on `feat/v0.5-reliability-resource-efficiency`. External blinded human annotation remains unverified; current retrieval labels and metrics are provisional, not independently validated. See `docs/architecture/V0.5_ENGINEERING_PLAN.md` and `docs/release/v0.5/V0.5_ACCEPTANCE_CRITERIA.md`.
+- **Tested Guarantees:**
+  - Cross-process advisory locking (`fd-lock`) serializes ledger mutations with a bounded `10 s` timeout and coordinates `verify_skills` reads.
+  - `.skill-router-tx.json` (`Prepared` / `Committed` / `RolledBack`) + `recover()` restores backups on interrupted replacements, preserves journals/backups on incomplete rollbacks, and uses `path_exists_no_follow` / `remove_path_any` to restore dangling symlinks and Windows directory symlinks safely.
+- **Explicit Boundaries (Not Claimed):**
+  - Advisory locks apply to `InstalledTracker` callers; external tools modifying `.agents/skills/` directly bypass coordination.
+  - `sync_parent_dir` runs on Unix (`#[cfg(unix)]`) and is a no-op on Windows. Full hardware power-loss atomicity across arbitrary directory renames and JSON ledger files is not claimed.
+
+---
+
+## 11. Testing and CI
+
+CI (`.github/workflows/test.yml`) runs across `ubuntu-latest`, `macos-latest`, and `windows-latest`:
+- `cargo fmt --all -- --check`, `cargo check --workspace --all-targets`, `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo test -p skill-ranking --features onnx` and `cargo check -p router-cli --features onnx`
+- `node scripts/parity-harness.mjs` (`RUST-AC-16`)
+- `cargo bench -p router-core --bench router_benchmarks -- --enforce-thresholds` (`RUST-AC-17`)
+- `npm run test:legacy-archive` on Node 20 and Node 22 (`tests/legacy-v0.2-reference/`)
+- `Linux Strict Network-Isolated Offline ONNX Test` (runs inside an isolated Linux network namespace)
+- `Optional Live ONNX Model Verification` (manual `workflow_dispatch` only; skipped on push/PR)
+- Annotation pipeline validation: `python benchmarks/v0.5/annotation_package/validate_package.py` and `python benchmarks/v0.5/annotation_package/test_annotation_pipeline.py -v`
+
+---
+
+## 12. Release Status and Roadmap
+
+- **V0.2 (`v0.2.0`):** Node.js prototype — retired and archived under `tests/legacy-v0.2-reference/`.
+- **V0.3:** 13-crate Rust core workspace, parity harness, and enforced benchmark thresholds.
+- **V0.4 (`c1ba5f82`):** SQLite FTS5 catalogue and optional local ONNX embeddings.
+- **V0.5 (Merged to `main` via PR #6 `e29d41b8` and PR #7 `7e6c8cd9`):** Lifecycle locking/recovery, dangling-symlink rollback fix, bounded `173.21 MB` cold ONNX indexing, and `96`-query evaluation. **`v0.5.0` is NOT tagged**; **`V0.5-AC-08` remains `NOT VERIFIED`**.
+- **V0.6 (Open — [Issue #8](https://github.com/callmetechnophile/skills/issues/8)):** Absolute retrieval confidence calibration and out-of-domain abstention.
+
+---
+
+## 13. Contributing
+
+1. Branch from `main`, keep changes focused, and run `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings`, and `cargo test --workspace`.
+2. Do not modify `benchmarks/v0.5/real_queries_v3.json` or tune parameters on the `eval` split.
+3. Open a pull request against `main` and ensure all required CI checks pass before review.
+
+---
+
+## 14. Security and Responsible Use
+
+Skill Router treats all third-party skills as untrusted input:
+- `TrustScanner` blocks prompt injection / instruction overrides, credential exfiltration, destructive shell commands, and obfuscated download-and-execute patterns.
+- `skill-router install-skill` runs in `--dry-run` mode by default and requires `--execute` for filesystem mutation; path traversal and blocked binary extensions are rejected fail-closed.
+- No formal third-party security audit has been performed. Report security issues responsibly via GitHub Issues/Security Advisories on `callmetechnophile/skills`.
+
+---
+
+## 15. License and Acknowledgements
+
+- **License:** `Apache-2.0` (`Cargo.toml`).
+- **Key Open-Source Dependencies:** `rusqlite` (bundled SQLite FTS5), `ort` (ONNX Runtime bindings), `fd-lock`, `clap`, `tokio`, `sha2`, `serde`.

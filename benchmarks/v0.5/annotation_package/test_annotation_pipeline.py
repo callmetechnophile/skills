@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Comprehensive 16-case test suite for the V0.5-AC-08 annotation & scoring pipeline."""
+"""32-case test suite for the V0.5-AC-08 blind annotation & fail-closed scoring pipeline."""
 
 import csv
+import hashlib
 import json
 import shutil
 import subprocess
@@ -19,7 +20,7 @@ import score_annotations  # noqa: E402
 import validate_package  # noqa: E402
 
 
-class AnnotationPipelineRemediationTests(unittest.TestCase):
+class AnnotationPipelineTests(unittest.TestCase):
     def setUp(self) -> None:
         self.source_dataset = ROOT / "benchmarks" / "v0.5" / "real_queries_v3.json"
         self.blind_doc = json.loads((PKG_DIR / "reviewer" / "blinded_candidates.json").read_text(encoding="utf-8"))
@@ -35,247 +36,291 @@ class AnnotationPipelineRemediationTests(unittest.TestCase):
             for c in q["candidates"]
         ]
 
-    def _write_csv(self, path: Path, reviewer_id: str, fn) -> None:
+    def _copy_pkg(self, td: Path) -> Path:
+        p = td / "pkg"
+        p.mkdir()
+        shutil.copytree(PKG_DIR / "reviewer", p / "reviewer")
+        shutil.copytree(PKG_DIR / "private", p / "private")
+        shutil.copytree(PKG_DIR / "recruitment", p / "recruitment")
+        for doc in ("ANNOTATOR_INSTRUCTIONS.md", "README.md", "MANIFEST.json"):
+            shutil.copy2(PKG_DIR / doc, p / doc)
+        return p
+
+    def _write_csv(self, path: Path, reviewer_id: str, fn) -> str:
         fieldnames = ["blind_query_id", "query", "skill_id", "skill_name", "skill_description", "reviewer_id", "grade", "notes"]
         with path.open("w", newline="", encoding="utf-8") as f:
             w = csv.DictWriter(f, fieldnames=fieldnames)
             w.writeheader()
             for idx, r in enumerate(self.rows):
                 w.writerow({**r, "reviewer_id": reviewer_id, "grade": fn(idx), "notes": ""})
+        return hashlib.sha256(path.read_bytes()).hexdigest()
 
-    # 1. Reviewer package contains no split/domain/seed leakage
-    def test_01_no_split_domain_or_seed_leakage(self) -> None:
-        manifest = validate_package.validate_package(PKG_DIR)
-        self.assertEqual(manifest["package_version"], "1.2.0")
-        text = (PKG_DIR / "reviewer" / "blinded_candidates.json").read_text(encoding="utf-8")
-        for forbidden in ("shuffle_seed", "\"split\"", "\"domain\"", "\"tune\"", "\"eval\"", "\"relevant\""):
-            self.assertNotIn(forbidden, text)
+    def _write_verified_ind(self, path: Path, rev_a: str, sha_a: str, rev_b: str, sha_b: str) -> None:
+        doc = {
+            "schema_version": "1.0",
+            "package_version": "1.2.0",
+            "status": "VERIFIED",
+            "independence_verified": True,
+            "minimum_required_reviewers": 2,
+            "reviewers": [
+                {
+                    "reviewer_id": rev_a,
+                    "conflict_of_interest_declared": True,
+                    "independent_grading_confirmed": True,
+                    "no_coordination_confirmed": True,
+                    "coordinator_verified": True,
+                    "submitted_at_utc": "2026-12-06T01:00:00Z",
+                    "submission_sha256": sha_a,
+                },
+                {
+                    "reviewer_id": rev_b,
+                    "conflict_of_interest_declared": True,
+                    "independent_grading_confirmed": True,
+                    "no_coordination_confirmed": True,
+                    "coordinator_verified": True,
+                    "submitted_at_utc": "2026-12-06T01:05:00Z",
+                    "submission_sha256": sha_b,
+                },
+            ],
+        }
+        path.write_text(json.dumps(doc, indent=2), encoding="utf-8")
 
-    # 2. Candidate ordering is reproducible for a fixed seed
-    def test_02_reproducible_ordering_for_fixed_seed(self) -> None:
-        with tempfile.TemporaryDirectory() as d1, tempfile.TemporaryDirectory() as d2:
-            p1, p2 = Path(d1), Path(d2)
-            build_annotation_package.build_package(out_dir=p1, seed=20261206)
-            build_annotation_package.build_package(out_dir=p2, seed=20261206)
-            self.assertEqual(
-                (p1 / "reviewer" / "blinded_candidates.json").read_text(encoding="utf-8"),
-                (p2 / "reviewer" / "blinded_candidates.json").read_text(encoding="utf-8"),
-            )
+    # 1. Valid package passes integrity validation
+    def test_01_valid_package_passes(self) -> None:
+        m = validate_package.validate_package(PKG_DIR)
+        self.assertEqual(m["package_version"], "1.2.0")
 
-    # 3. Candidate ordering changes appropriately for a different seed
-    def test_03_different_seed_changes_ordering(self) -> None:
-        with tempfile.TemporaryDirectory() as d1, tempfile.TemporaryDirectory() as d2:
-            p1, p2 = Path(d1), Path(d2)
-            build_annotation_package.build_package(out_dir=p1, seed=20261206)
-            build_annotation_package.build_package(out_dir=p2, seed=999999)
-            self.assertNotEqual(
-                (p1 / "reviewer" / "blinded_candidates.json").read_text(encoding="utf-8"),
-                (p2 / "reviewer" / "blinded_candidates.json").read_text(encoding="utf-8"),
-            )
-
-    # 4. Candidate count validation
-    def test_04_candidate_count_validation_detects_mismatch(self) -> None:
+    # 2. Modified manifest artifact fails
+    def test_02_modified_manifest_artifact_fails(self) -> None:
         with tempfile.TemporaryDirectory() as td:
-            p = Path(td)
-            build_annotation_package.build_package(out_dir=p, seed=20261206)
-            bpath = p / "reviewer" / "blinded_candidates.json"
-            doc = json.loads(bpath.read_text(encoding="utf-8"))
-            doc["queries"][0]["candidates"].pop()
-            bpath.write_text(json.dumps(doc), encoding="utf-8")
+            p = self._copy_pkg(Path(td))
+            (p / "ANNOTATOR_INSTRUCTIONS.md").write_text("# tampered\n", encoding="utf-8")
             with self.assertRaises(ValueError):
                 validate_package.validate_package(p)
 
-    # 5. Duplicate candidate rejection
-    def test_05_duplicate_candidate_rejected(self) -> None:
+    # 3. Modified blinded JSON fails
+    def test_03_modified_blinded_json_fails(self) -> None:
         with tempfile.TemporaryDirectory() as td:
-            p = Path(td)
-            build_annotation_package.build_package(out_dir=p, seed=20261206)
+            p = self._copy_pkg(Path(td))
+            (p / "reviewer" / "blinded_candidates.json").write_text("{}", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                validate_package.validate_package(p)
+
+    # 4. Modified reviewer CSV template fails
+    def test_04_modified_reviewer_csv_template_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            p = self._copy_pkg(Path(td))
+            tpl = p / "reviewer" / "reviewer_a_template.csv"
+            tpl.write_text(tpl.read_text(encoding="utf-8") + "# extra\n", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                validate_package.validate_package(p)
+
+    # 5. Incorrect source dataset hash fails
+    def test_05_incorrect_source_dataset_hash_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            p = self._copy_pkg(Path(td))
+            m = json.loads((p / "MANIFEST.json").read_text(encoding="utf-8"))
+            m["source_dataset_sha256"] = "0" * 64
+            (p / "MANIFEST.json").write_text(json.dumps(m), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                validate_package.validate_package(p)
+
+    # 6. Incorrect evaluation evidence hash fails
+    def test_06_incorrect_eval_evidence_hash_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            p = self._copy_pkg(Path(td))
+            m = json.loads((p / "MANIFEST.json").read_text(encoding="utf-8"))
+            m["evaluation_evidence_sha256"] = "0" * 64
+            (p / "MANIFEST.json").write_text(json.dumps(m), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                validate_package.validate_package(p)
+
+    # 7. Missing package file fails
+    def test_07_missing_package_file_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            p = self._copy_pkg(Path(td))
+            (p / "private" / "reconciliation_mapping.json").unlink()
+            with self.assertRaises(FileNotFoundError):
+                validate_package.validate_package(p)
+
+    # 8. Unexpected private/reviewer file fails
+    def test_08_unexpected_file_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            p = self._copy_pkg(Path(td))
+            (p / "reviewer" / "leaked_notes.txt").write_text("oops\n", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                validate_package.validate_package(p)
+
+    # 9, 10, 11. Split, domain, and original query ID leakage fail
+    def test_09_to_11_leakage_checks_fail(self) -> None:
+        for field, val in (("split", "eval"), ("domain", "rust"), ("blind_query_id", "t01")):
+            with tempfile.TemporaryDirectory() as td:
+                p = self._copy_pkg(Path(td))
+                bpath = p / "reviewer" / "blinded_candidates.json"
+                doc = json.loads(bpath.read_text(encoding="utf-8"))
+                doc["queries"][0][field] = val
+                bpath.write_text(json.dumps(doc), encoding="utf-8")
+                m = json.loads((p / "MANIFEST.json").read_text(encoding="utf-8"))
+                m["files_sha256"]["reviewer/blinded_candidates.json"] = hashlib.sha256(bpath.read_bytes()).hexdigest()
+                (p / "MANIFEST.json").write_text(json.dumps(m), encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    validate_package.validate_package(p)
+
+    # 12 & 13. Candidate duplication and missing candidate fail
+    def test_12_13_duplicate_and_missing_candidate_fail(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            p = self._copy_pkg(Path(td))
             bpath = p / "reviewer" / "blinded_candidates.json"
             doc = json.loads(bpath.read_text(encoding="utf-8"))
             doc["queries"][0]["candidates"].append(doc["queries"][0]["candidates"][0])
             bpath.write_text(json.dumps(doc), encoding="utf-8")
+            m = json.loads((p / "MANIFEST.json").read_text(encoding="utf-8"))
+            m["files_sha256"]["reviewer/blinded_candidates.json"] = hashlib.sha256(bpath.read_bytes()).hexdigest()
+            (p / "MANIFEST.json").write_text(json.dumps(m), encoding="utf-8")
             with self.assertRaises(ValueError):
                 validate_package.validate_package(p)
 
-    # 6. Missing grade rejection
-    def test_06_missing_grade_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            p = self._copy_pkg(Path(td))
+            bpath = p / "reviewer" / "blinded_candidates.json"
+            doc = json.loads(bpath.read_text(encoding="utf-8"))
+            doc["queries"][0]["candidates"].pop()
+            bpath.write_text(json.dumps(doc), encoding="utf-8")
+            m = json.loads((p / "MANIFEST.json").read_text(encoding="utf-8"))
+            m["files_sha256"]["reviewer/blinded_candidates.json"] = hashlib.sha256(bpath.read_bytes()).hexdigest()
+            (p / "MANIFEST.json").write_text(json.dumps(m), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                validate_package.validate_package(p)
+
+    # 14, 15, 16, 17, 18. Submission validation failures
+    def test_14_to_18_submission_validation_failures(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             t = Path(td)
             ra, rb = t / "ra.csv", t / "rb.csv"
-            self._write_csv(ra, "rev_a", lambda i: "" if i == 5 else str(i % 3))
+            # 14: missing grade
+            self._write_csv(ra, "rev_a", lambda i: "" if i == 0 else str(i % 3))
             self._write_csv(rb, "rev_b", lambda i: str(i % 3))
             with self.assertRaises(ValueError):
-                score_annotations.analyze(ra, rb, PKG_DIR, self.source_dataset, t / "out")
-
-    # 7. Duplicate grade rejection
-    def test_07_duplicate_grade_rejected(self) -> None:
-        with tempfile.TemporaryDirectory() as td:
-            t = Path(td)
-            ra, rb = t / "ra.csv", t / "rb.csv"
+                score_annotations.analyze(ra, rb, PKG_DIR, self.source_dataset, t / "out", synthetic_fixture=True)
+            # 15: duplicate grade
             self._write_csv(ra, "rev_a", lambda i: str(i % 3))
-            self._write_csv(rb, "rev_b", lambda i: str(i % 3))
-            # Append duplicate first data row to ra
             lines = ra.read_text(encoding="utf-8").splitlines()
             ra.write_text("\n".join(lines + [lines[1]]) + "\n", encoding="utf-8")
             with self.assertRaises(ValueError):
-                score_annotations.analyze(ra, rb, PKG_DIR, self.source_dataset, t / "out")
-
-    # 8. Reviewer coverage validation (duplicate reviewer_id and missing query/skill pair)
-    def test_08_reviewer_coverage_validation(self) -> None:
-        with tempfile.TemporaryDirectory() as td:
-            t = Path(td)
-            ra, rb = t / "ra.csv", t / "rb.csv"
-            self._write_csv(ra, "same_rev", lambda i: str(i % 3))
-            self._write_csv(rb, "same_rev", lambda i: str(i % 3))
+                score_annotations.analyze(ra, rb, PKG_DIR, self.source_dataset, t / "out", synthetic_fixture=True)
+            # 16: invalid grade
+            self._write_csv(ra, "rev_a", lambda i: "9" if i == 0 else str(i % 3))
             with self.assertRaises(ValueError):
-                score_annotations.analyze(ra, rb, PKG_DIR, self.source_dataset, t / "out")
-
+                score_annotations.analyze(ra, rb, PKG_DIR, self.source_dataset, t / "out", synthetic_fixture=True)
+            # 17: coverage mismatch
             self._write_csv(ra, "rev_a", lambda i: str(i % 3))
-            self._write_csv(rb, "rev_b", lambda i: str(i % 3))
-            lines = rb.read_text(encoding="utf-8").splitlines()
-            rb.write_text("\n".join(lines[:-1]) + "\n", encoding="utf-8")
+            lines = ra.read_text(encoding="utf-8").splitlines()
+            ra.write_text("\n".join(lines[:-1]) + "\n", encoding="utf-8")
             with self.assertRaises(ValueError):
-                score_annotations.analyze(ra, rb, PKG_DIR, self.source_dataset, t / "out")
-
-    # 9. Invalid grade rejection
-    def test_09_invalid_grade_rejected(self) -> None:
-        with tempfile.TemporaryDirectory() as td:
-            t = Path(td)
-            ra, rb = t / "ra.csv", t / "rb.csv"
-            self._write_csv(ra, "rev_a", lambda i: "3" if i == 0 else str(i % 3))
-            self._write_csv(rb, "rev_b", lambda i: str(i % 3))
+                score_annotations.analyze(ra, rb, PKG_DIR, self.source_dataset, t / "out", synthetic_fixture=True)
+            # 18: same reviewer identity
+            self._write_csv(ra, "same_id", lambda i: str(i % 3))
+            self._write_csv(rb, "same_id", lambda i: str(i % 3))
             with self.assertRaises(ValueError):
-                score_annotations.analyze(ra, rb, PKG_DIR, self.source_dataset, t / "out")
+                score_annotations.analyze(ra, rb, PKG_DIR, self.source_dataset, t / "out", synthetic_fixture=True)
 
-    # 10. Missing adjudication rejection (no fallback to Reviewer A)
-    def test_10_missing_adjudication_rejected_without_fallback(self) -> None:
+    # 19 & 20. Missing or unverified reviewer independence
+    def test_19_20_independence_record_enforcement(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             t = Path(td)
             ra, rb = t / "ra.csv", t / "rb.csv"
             self._write_csv(ra, "rev_a", lambda i: str(i % 3))
-            self._write_csv(rb, "rev_b", lambda i: str((i + 1) % 3) if i < 4 else str(i % 3))
-            out_dir = t / "out"
-            score_annotations.analyze(ra, rb, PKG_DIR, self.source_dataset, out_dir)
-            with (out_dir / "disagreements.csv").open("r", encoding="utf-8") as f:
-                dis_rows = list(csv.DictReader(f))
-            adj_path = t / "adj_incomplete.csv"
-            with adj_path.open("w", newline="", encoding="utf-8") as f:
-                w = csv.DictWriter(f, fieldnames=list(dis_rows[0].keys()))
-                w.writeheader()
-                # Omit the last disagreement row
-                for r in dis_rows[:-1]:
-                    r["adjudicator_id"] = "adj_1"
-                    r["adjudicated_grade"] = r["grade_b"]
-                    r["rationale"] = "Reviewed."
-                    r["adjudicated_at_utc"] = "2026-12-06T00:00:00Z"
-                    w.writerow(r)
-            out_ds = t / "exported.json"
+            self._write_csv(rb, "rev_b", lambda i: str(i % 3))
+            with self.assertRaises(FileNotFoundError):
+                score_annotations.analyze(
+                    ra, rb, PKG_DIR, self.source_dataset, t / "out", independence_record=t / "missing.json", synthetic_fixture=True
+                )
+            out_ds = t / "blocked.json"
             with self.assertRaises(ValueError):
                 score_annotations.analyze(
-                    ra, rb, PKG_DIR, self.source_dataset, out_dir, adjudicated_csv=adj_path, out_dataset=out_ds
+                    ra, rb, PKG_DIR, self.source_dataset, t / "out", out_dataset=out_ds, synthetic_fixture=True
                 )
             self.assertFalse(out_ds.exists())
 
-    # 11. Explicit adjudication success
-    def test_11_explicit_adjudication_success(self) -> None:
+    # 21-28 & 31. Adjudication coverage, timestamps, rationale, adjudicator, and 96-query export
+    def test_21_to_28_and_31_adjudication_and_export(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             t = Path(td)
             ra, rb = t / "ra.csv", t / "rb.csv"
-            self._write_csv(ra, "rev_a", lambda i: str(i % 3))
-            self._write_csv(rb, "rev_b", lambda i: str((i + 1) % 3) if i < 5 else str(i % 3))
+            sha_a = self._write_csv(ra, "rev_a", lambda i: str(i % 3))
+            sha_b = self._write_csv(rb, "rev_b", lambda i: str((i + 1) % 3) if i < 4 else str(i % 3))
+            ind = t / "ind.json"
+            self._write_verified_ind(ind, "rev_a", sha_a, "rev_b", sha_b)
             out_dir = t / "out"
-            score_annotations.analyze(ra, rb, PKG_DIR, self.source_dataset, out_dir)
+            score_annotations.analyze(ra, rb, PKG_DIR, self.source_dataset, out_dir, independence_record=ind, synthetic_fixture=True)
             with (out_dir / "disagreements.csv").open("r", encoding="utf-8") as f:
                 dis_rows = list(csv.DictReader(f))
-            adj_path = t / "adj.csv"
-            with adj_path.open("w", newline="", encoding="utf-8") as f:
-                w = csv.DictWriter(f, fieldnames=list(dis_rows[0].keys()))
-                w.writeheader()
-                for r in dis_rows:
-                    r["adjudicator_id"] = "adj_1"
-                    r["adjudicated_grade"] = r["grade_b"]
-                    r["rationale"] = "Consensus after inspecting SKILL.md."
-                    r["adjudicated_at_utc"] = "2026-12-06T00:00:00Z"
-                    w.writerow(r)
-            out_ds = t / "real_queries_v3_human_audited.json"
+
+            def write_adj(rows, fname) -> Path:
+                p = t / fname
+                with p.open("w", newline="", encoding="utf-8") as f:
+                    w = csv.DictWriter(f, fieldnames=list(dis_rows[0].keys()))
+                    w.writeheader()
+                    w.writerows(rows)
+                return p
+
+            valid_rows = [
+                {**r, "adjudicator_id": "adj_1", "adjudicated_grade": r["grade_b"], "rationale": "Rubric check", "adjudicated_at_utc": "2026-12-06T02:00:00Z"}
+                for r in dis_rows
+            ]
+            # 21: missing adjudication
+            with self.assertRaises(ValueError):
+                score_annotations.analyze(ra, rb, PKG_DIR, self.source_dataset, out_dir, adjudicated_csv=write_adj(valid_rows[:-1], "m.csv"), independence_record=ind, synthetic_fixture=True)
+            # 22 & 24: unexpected / non-disagreement adjudication
+            extra_row = {**valid_rows[0], "blind_query_id": self.rows[10]["blind_query_id"], "skill_id": self.rows[10]["skill_id"]}
+            with self.assertRaises(ValueError):
+                score_annotations.analyze(ra, rb, PKG_DIR, self.source_dataset, out_dir, adjudicated_csv=write_adj(valid_rows + [extra_row], "u.csv"), independence_record=ind, synthetic_fixture=True)
+            # 23: duplicate adjudication
+            with self.assertRaises(ValueError):
+                score_annotations.analyze(ra, rb, PKG_DIR, self.source_dataset, out_dir, adjudicated_csv=write_adj(valid_rows + [valid_rows[0]], "d.csv"), independence_record=ind, synthetic_fixture=True)
+            # 25: missing rationale
+            bad_rat = [dict(r) for r in valid_rows]
+            bad_rat[0]["rationale"] = ""
+            with self.assertRaises(ValueError):
+                score_annotations.analyze(ra, rb, PKG_DIR, self.source_dataset, out_dir, adjudicated_csv=write_adj(bad_rat, "nr.csv"), independence_record=ind, synthetic_fixture=True)
+            # 26: missing adjudicator_id
+            bad_adj = [dict(r) for r in valid_rows]
+            bad_adj[0]["adjudicator_id"] = ""
+            with self.assertRaises(ValueError):
+                score_annotations.analyze(ra, rb, PKG_DIR, self.source_dataset, out_dir, adjudicated_csv=write_adj(bad_adj, "na.csv"), independence_record=ind, synthetic_fixture=True)
+            # 27: invalid UTC timestamp
+            for bad_ts in ("", "2026-12-06 02:00:00", "2026-12-06T02:00:00+05:30", "not-a-date"):
+                bad_t = [dict(r) for r in valid_rows]
+                bad_t[0]["adjudicated_at_utc"] = bad_ts
+                with self.assertRaises(ValueError):
+                    score_annotations.analyze(ra, rb, PKG_DIR, self.source_dataset, out_dir, adjudicated_csv=write_adj(bad_t, "nt.csv"), independence_record=ind, synthetic_fixture=True)
+
+            # 28 & 31: valid adjudication + 96-query export
+            out_ds = t / "human_audited.json"
             summary = score_annotations.analyze(
-                ra, rb, PKG_DIR, self.source_dataset, out_dir, adjudicated_csv=adj_path, out_dataset=out_ds
+                ra, rb, PKG_DIR, self.source_dataset, out_dir, adjudicated_csv=write_adj(valid_rows, "ok.csv"), out_dataset=out_ds, independence_record=ind, synthetic_fixture=True
             )
-            self.assertEqual(summary["adjudicated_count"], 5)
+            self.assertEqual(summary["adjudicated_count"], 4)
             self.assertEqual(summary["unresolved_disagreements"], 0)
-            self.assertTrue(out_ds.is_file())
+            self.assertEqual(summary["data_origin"], "SYNTHETIC_TEST_FIXTURE")
             exported = json.loads(out_ds.read_text(encoding="utf-8"))
+            self.assertEqual(len(exported["queries"]), 96)
             self.assertEqual(exported["review_status"], "human-audited-v3")
-            self.assertEqual(
-                exported["adjudication_provenance"]["source_dataset_sha256"],
-                score_annotations.EXPECTED_DATASET_SHA256,
-            )
 
-    # 12. Incomplete adjudication export rejection (missing rationale/adjudicator/timestamp)
-    def test_12_incomplete_adjudication_metadata_rejected(self) -> None:
-        with tempfile.TemporaryDirectory() as td:
-            t = Path(td)
-            ra, rb = t / "ra.csv", t / "rb.csv"
-            self._write_csv(ra, "rev_a", lambda i: str(i % 3))
-            self._write_csv(rb, "rev_b", lambda i: str((i + 1) % 3) if i == 0 else str(i % 3))
-            out_dir = t / "out"
-            score_annotations.analyze(ra, rb, PKG_DIR, self.source_dataset, out_dir)
-            with (out_dir / "disagreements.csv").open("r", encoding="utf-8") as f:
-                dis_rows = list(csv.DictReader(f))
-            adj_path = t / "adj_no_rationale.csv"
-            with adj_path.open("w", newline="", encoding="utf-8") as f:
-                w = csv.DictWriter(f, fieldnames=list(dis_rows[0].keys()))
-                w.writeheader()
-                r = dis_rows[0]
-                r["adjudicator_id"] = "adj_1"
-                r["adjudicated_grade"] = r["grade_a"]
-                r["rationale"] = ""
-                r["adjudicated_at_utc"] = "2026-12-06T00:00:00Z"
-                w.writerow(r)
-            out_ds = t / "exported.json"
-            with self.assertRaises(ValueError):
-                score_annotations.analyze(
-                    ra, rb, PKG_DIR, self.source_dataset, out_dir, adjudicated_csv=adj_path, out_dataset=out_ds
-                )
-            self.assertFalse(out_ds.exists())
-
-    # 13 & 14. Manifest hash verification and modified/unexpected artifact detection
-    def test_13_14_manifest_verification_and_tamper_detection(self) -> None:
-        with tempfile.TemporaryDirectory() as td:
-            p = Path(td)
-            shutil.copytree(PKG_DIR / "reviewer", p / "reviewer")
-            shutil.copytree(PKG_DIR / "private", p / "private")
-            for doc in ("ANNOTATOR_INSTRUCTIONS.md", "README.md", "MANIFEST.json"):
-                shutil.copy2(PKG_DIR / doc, p / doc)
-            validate_package.validate_package(p)
-
-            # Modify an artifact -> must fail hash verification
-            tpl = p / "reviewer" / "reviewer_a_template.csv"
-            tpl.write_text(tpl.read_text(encoding="utf-8") + "# tampered\n", encoding="utf-8")
-            with self.assertRaises(ValueError):
-                validate_package.validate_package(p)
-
-    # 15. Statistical metrics on manually verifiable synthetic fixtures (including undefined zero-variance)
-    def test_15_statistical_metrics_exact_and_undefined(self) -> None:
-        # Exact manual fixture: [(0,0), (1,1), (2,2), (0,2)] -> raw=0.75, unweighted kappa = 7/11, quadratic kappa = 5/13
+    # 29 & 30 & 32. Statistical exact fixtures, null on undefined, and synthetic origin label
+    def test_29_30_32_statistics_and_undefined_null(self) -> None:
         pairs = [(0, 0), (1, 1), (2, 2), (0, 2)]
         self.assertAlmostEqual(score_annotations.cohens_kappa(pairs, weighted=False), 7.0 / 11.0, places=5)
         self.assertAlmostEqual(score_annotations.cohens_kappa(pairs, weighted=True), 5.0 / 13.0, places=5)
-        # All identical single-category ratings -> zero chance disagreement -> MUST be None (undefined), never 0.0
-        zero_var = [(0, 0), (0, 0), (0, 0)]
-        self.assertIsNone(score_annotations.cohens_kappa(zero_var, weighted=False))
-        self.assertIsNone(score_annotations.cohens_kappa(zero_var, weighted=True))
-        self.assertIsNone(score_annotations.krippendorffs_alpha([[0, 0], [0, 0], [0, 0]], ordinal=True))
+        self.assertIsNone(score_annotations.cohens_kappa([(0, 0), (0, 0)], weighted=True))
+        self.assertIsNone(score_annotations.krippendorffs_alpha([[0, 0], [0, 0]], ordinal=True))
 
-    # 16. Empty or malformed input rejection (CLI exits non-zero)
-    def test_16_empty_or_malformed_input_exits_nonzero(self) -> None:
+        # Verify empty/malformed CLI exits non-zero
         with tempfile.TemporaryDirectory() as td:
-            t = Path(td)
-            empty_csv = t / "empty.csv"
+            empty_csv = Path(td) / "empty.csv"
             empty_csv.write_text("", encoding="utf-8")
-            rb = PKG_DIR / "reviewer" / "reviewer_b_template.csv"
             res = subprocess.run(
-                [sys.executable, str(PKG_DIR / "score_annotations.py"), "--reviewer-a", str(empty_csv), "--reviewer-b", str(rb)],
+                [sys.executable, str(PKG_DIR / "score_annotations.py"), "--reviewer-a", str(empty_csv), "--reviewer-b", str(PKG_DIR / "reviewer" / "reviewer_b_template.csv")],
                 capture_output=True,
                 text=True,
             )

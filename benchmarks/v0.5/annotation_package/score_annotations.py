@@ -6,10 +6,58 @@ import csv
 import hashlib
 import json
 import random
+import re
+from datetime import datetime, timezone
 from pathlib import Path
+
+import validate_package
 
 VALID_GRADES = {0, 1, 2}
 EXPECTED_DATASET_SHA256 = "57d0e7f964bd6676a7ae883ddf50cd6fdbe269681b5dbbdb32fe8e82269d9fe3"
+UTC_ISO_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|\+00:00)$")
+
+
+def normalize_utc_timestamp(ts: str) -> str:
+    raw = (ts or "").strip()
+    if not raw or not UTC_ISO_RE.match(raw):
+        raise ValueError(f"Invalid UTC ISO 8601 timestamp (expected YYYY-MM-DDTHH:MM:SSZ): {ts!r}")
+    parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    return parsed.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def validate_independence_record(ind_path: Path, rev_a: str, rev_b: str, require_verified: bool) -> dict:
+    if not ind_path.is_file():
+        raise FileNotFoundError(f"Missing reviewer independence record: {ind_path}")
+    try:
+        rec = json.loads(ind_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"Malformed reviewer independence record {ind_path}: {exc}") from exc
+
+    verified = bool(rec.get("independence_verified") is True and rec.get("status") == "VERIFIED")
+    if require_verified:
+        if not verified:
+            raise ValueError(
+                f"Reviewer independence is not verified ({rec.get('status')}); "
+                "cannot export human-audited dataset."
+            )
+        reviewers = rec.get("reviewers", [])
+        by_id = {r.get("reviewer_id"): r for r in reviewers if isinstance(r, dict)}
+        for rid in (rev_a, rev_b):
+            entry = by_id.get(rid)
+            if not entry:
+                raise ValueError(f"Reviewer {rid!r} missing from independence record")
+            for flag in (
+                "conflict_of_interest_declared",
+                "independent_grading_confirmed",
+                "no_coordination_confirmed",
+                "coordinator_verified",
+            ):
+                if entry.get(flag) is not True:
+                    raise ValueError(f"Reviewer {rid!r} failed independence check: {flag} != true")
+            normalize_utc_timestamp(entry.get("submitted_at_utc", ""))
+            if not re.fullmatch(r"[0-9a-f]{64}", str(entry.get("submission_sha256", ""))):
+                raise ValueError(f"Reviewer {rid!r} missing valid submission_sha256")
+    return rec
 
 
 def load_submission(csv_path: Path, expected_keys: set[tuple[str, str]]) -> tuple[str, dict[tuple[str, str], int]]:
@@ -140,11 +188,12 @@ def analyze(
     out_dir: Path,
     adjudicated_csv: Path | None = None,
     out_dataset: Path | None = None,
+    independence_record: Path | None = None,
+    synthetic_fixture: bool = False,
 ) -> dict:
-    manifest = json.loads((pkg_dir / "MANIFEST.json").read_text(encoding="utf-8"))
+    # 1.1 Enforce package integrity BEFORE reading submissions
+    manifest = validate_package.validate_package(pkg_dir, source_dataset=source_dataset)
     ds_sha = hashlib.sha256(source_dataset.read_bytes()).hexdigest()
-    if ds_sha != EXPECTED_DATASET_SHA256 or manifest["source_dataset_sha256"] != EXPECTED_DATASET_SHA256:
-        raise ValueError(f"Dataset SHA256 mismatch: disk={ds_sha}, manifest={manifest['source_dataset_sha256']}")
 
     blind_doc = json.loads((pkg_dir / "reviewer" / "blinded_candidates.json").read_text(encoding="utf-8"))
     expected_keys = {
@@ -159,6 +208,9 @@ def analyze(
     rev_b, gb = load_submission(reviewer_b_csv, expected_keys)
     if rev_a == rev_b:
         raise ValueError(f"Submissions are not independent: identical reviewer_id {rev_a!r}")
+
+    ind_path = independence_record or (pkg_dir / "recruitment" / "reviewer_independence_record.json")
+    ind_doc = validate_independence_record(ind_path, rev_a, rev_b, require_verified=(out_dataset is not None))
 
     all_keys = sorted(expected_keys)
     pairs = [(ga[k], gb[k]) for k in all_keys]
@@ -231,8 +283,11 @@ def analyze(
         undefined_reasons["krippendorffs_alpha_nominal"] = "zero_expected_disagreement"
 
     summary = {
+        "data_origin": "SYNTHETIC_TEST_FIXTURE" if synthetic_fixture else "INDEPENDENT_SUBMISSION",
         "package_version": manifest["package_version"],
         "source_dataset_sha256": ds_sha,
+        "independence_status": ind_doc.get("status"),
+        "independence_verified": bool(ind_doc.get("independence_verified") is True),
         "reviewer_a": rev_a,
         "reviewer_b": rev_b,
         "annotation_units": len(all_keys),
@@ -242,6 +297,7 @@ def analyze(
         "observed_agreement": round(raw_agree, 4),
         "cohens_kappa_quadratic": None if k_quad is None else round(k_quad, 4),
         "cohens_kappa_quadratic_ci95": bootstrap_ci(pairs, lambda ps: cohens_kappa(ps, weighted=True)),
+        "bootstrap_note": "500-sample unit bootstrap over 532 (query, skill) pairs; ignores within-query clustering.",
         "cohens_kappa_unweighted": None if k_unw is None else round(k_unw, 4),
         "krippendorffs_alpha_ordinal": None if alpha_ord is None else round(alpha_ord, 4),
         "krippendorffs_alpha_nominal": None if alpha_nom is None else round(alpha_nom, 4),
@@ -260,13 +316,15 @@ def analyze(
                 qid = (row.get("blind_query_id") or "").strip()
                 sid = (row.get("skill_id") or "").strip()
                 key = (qid, sid)
+                if key not in expected_keys:
+                    raise ValueError(f"Unknown (blind_query_id, skill_id) in adjudication log: {key}")
                 if key in adj_rows:
                     raise ValueError(f"Duplicate adjudication row for {key}")
                 raw = (row.get("adjudicated_grade") or "").strip()
                 adj_id = (row.get("adjudicator_id") or "").strip()
                 rat = (row.get("rationale") or "").strip()
-                ts = (row.get("adjudicated_at_utc") or "").strip()
-                if raw == "" or not adj_id or not rat or not ts:
+                ts_norm = normalize_utc_timestamp(row.get("adjudicated_at_utc") or "")
+                if raw == "" or not adj_id or not rat:
                     raise ValueError(
                         f"Incomplete adjudication record for {key}: "
                         "adjudicator_id, adjudicated_grade, rationale, and adjudicated_at_utc are all required"
@@ -274,12 +332,17 @@ def analyze(
                 g = int(raw)
                 if g not in VALID_GRADES:
                     raise ValueError(f"Invalid adjudicated_grade {g!r} for {key}")
-                adj_rows[key] = {"grade": g, "adjudicator_id": adj_id, "rationale": rat, "adjudicated_at_utc": ts}
+                adj_rows[key] = {"grade": g, "adjudicator_id": adj_id, "rationale": rat, "adjudicated_at_utc": ts_norm}
 
         disagreement_keys = {(d["blind_query_id"], d["skill_id"]) for d in disagreements}
         missing_adj = disagreement_keys - set(adj_rows.keys())
+        unexpected_adj = set(adj_rows.keys()) - disagreement_keys
         if missing_adj:
             raise ValueError(f"Missing explicit adjudication for {len(missing_adj)} disagreement(s): {sorted(missing_adj)[:5]}")
+        if unexpected_adj:
+            raise ValueError(
+                f"Unexpected adjudication for {len(unexpected_adj)} non-disagreement/agreement pair(s): {sorted(unexpected_adj)[:5]}"
+            )
 
         summary["adjudicated_count"] = len(adj_rows)
         summary["unresolved_disagreements"] = 0
@@ -291,7 +354,6 @@ def analyze(
                 if (qid, sid) in adj_rows:
                     g = adj_rows[(qid, sid)]["grade"]
                 else:
-                    # Only unambiguous agreement (ga == gb) is used without adjudication
                     assert ga[(qid, sid)] == gb[(qid, sid)]
                     g = ga[(qid, sid)]
                 meta = by_blind[qid]
@@ -299,12 +361,16 @@ def analyze(
                 split_dist[meta["split"]][str(g)] += 1
             summary["split_grade_distribution"] = split_dist
 
+            export_ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             ds = json.loads(source_dataset.read_text(encoding="utf-8-sig"))
             ds["review_status"] = "human-audited-v3"
             ds["adjudication_provenance"] = {
                 "source_dataset_sha256": ds_sha,
                 "package_version": manifest["package_version"],
+                "reviewer_ids": [rev_a, rev_b],
+                "adjudicator_ids": sorted({v["adjudicator_id"] for v in adj_rows.values()}),
                 "adjudicated_count": len(adj_rows),
+                "exported_at_utc": export_ts,
             }
             for q in ds["queries"]:
                 orig_qid = q["id"]
@@ -329,6 +395,7 @@ def main() -> None:
     ap.add_argument("--out-dir", type=Path, default=Path("benchmarks/v0.5/annotation_package/analysis_out"))
     ap.add_argument("--adjudicated", type=Path, default=None)
     ap.add_argument("--out-dataset", type=Path, default=None)
+    ap.add_argument("--independence-record", type=Path, default=None)
     args = ap.parse_args()
     summary = analyze(
         args.reviewer_a,
@@ -338,6 +405,7 @@ def main() -> None:
         args.out_dir,
         args.adjudicated,
         args.out_dataset,
+        args.independence_record,
     )
     print(json.dumps(summary, indent=2))
 
