@@ -4,6 +4,14 @@ version.workspace = true
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation.workspace = true
+rust-version.workspace = true
+description = "BM25, 3-gram, and optional ONNX hybrid skill retrieval and ranking"
+keywords = ["ai-agents", "bm25", "ranking", "onnx", "embeddings"]
+categories = ["algorithms", "text-processing"]
+readme = "../../README.md"
 
 [features]
 default = []
@@ -16,4 +24,4 @@ serde_json = { workspace = true }
 async-trait = { workspace = true }
 thiserror = { workspace = true }
 sha2 = { workspace = true }
-ort = { version = "2.0.0-rc.10", default-features = false, features = ["std", "load-dynamic"], optional = true }
+ort = { workspace = true, optional = true }

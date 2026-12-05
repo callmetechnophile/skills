@@ -4,6 +4,15 @@ version.workspace = true
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation.workspace = true
+rust-version.workspace = true
+description = "Target AI agent runtime adapters and instruction payload formatting"
+keywords = ["ai-agents", "runtime", "adapters", "cli"]
+categories = ["development-tools"]
+readme = "../../README.md"
+publish = false
 
 [dependencies]
 serde = { workspace = true }

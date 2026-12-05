@@ -4,6 +4,15 @@ version.workspace = true
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation.workspace = true
+rust-version.workspace = true
+description = "Skill activation planning and directory hash verification"
+keywords = ["ai-agents", "skills", "activation", "verification"]
+categories = ["development-tools"]
+readme = "../../README.md"
+publish = false
 
 [dependencies]
 skill-registry = { workspace = true }

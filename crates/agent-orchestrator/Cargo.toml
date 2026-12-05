@@ -4,6 +4,15 @@ version.workspace = true
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation.workspace = true
+rust-version.workspace = true
+description = "Dependency DAG topological wave scheduler for multi-agent execution"
+keywords = ["ai-agents", "dag", "orchestration", "scheduling"]
+categories = ["algorithms", "development-tools"]
+readme = "../../README.md"
+publish = false
 
 [dependencies]
 issue-analyzer = { workspace = true }

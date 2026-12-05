@@ -4,6 +4,14 @@ version.workspace = true
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation.workspace = true
+rust-version.workspace = true
+description = "Core skill metadata, frontmatter parsing, canonical SHA-256, and store traits"
+keywords = ["ai-agents", "skills", "registry", "sha256"]
+categories = ["development-tools", "data-structures"]
+readme = "../../README.md"
 
 [dependencies]
 serde = { workspace = true }

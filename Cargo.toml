@@ -17,24 +17,28 @@ members = [
 ]
 
 [workspace.package]
-version = "0.3.0"
+version = "0.5.0-rc.1"
 edition = "2021"
 authors = ["callmetechnophile"]
 license = "Apache-2.0"
+repository = "https://github.com/callmetechnophile/skills"
+homepage = "https://github.com/callmetechnophile/skills"
+documentation = "https://github.com/callmetechnophile/skills#readme"
+rust-version = "1.88"
 
 [workspace.dependencies]
-router-core = { path = "crates/router-core" }
-task-intelligence = { path = "crates/task-intelligence" }
-issue-analyzer = { path = "crates/issue-analyzer" }
-skill-registry = { path = "crates/skill-registry" }
-skill-discovery = { path = "crates/skill-discovery" }
-skill-ranking = { path = "crates/skill-ranking" }
-skill-security = { path = "crates/skill-security" }
-skill-activation = { path = "crates/skill-activation" }
-agent-orchestrator = { path = "crates/agent-orchestrator" }
-runtime-adapters = { path = "crates/runtime-adapters" }
-skill-lifecycle = { path = "crates/skill-lifecycle" }
-execution-engine = { path = "crates/execution-engine" }
+router-core = { version = "0.5.0-rc.1", path = "crates/router-core" }
+task-intelligence = { version = "0.5.0-rc.1", path = "crates/task-intelligence" }
+issue-analyzer = { version = "0.5.0-rc.1", path = "crates/issue-analyzer" }
+skill-registry = { version = "0.5.0-rc.1", path = "crates/skill-registry" }
+skill-discovery = { version = "0.5.0-rc.1", path = "crates/skill-discovery" }
+skill-ranking = { version = "0.5.0-rc.1", path = "crates/skill-ranking" }
+skill-security = { version = "0.5.0-rc.1", path = "crates/skill-security" }
+skill-activation = { version = "0.5.0-rc.1", path = "crates/skill-activation" }
+agent-orchestrator = { version = "0.5.0-rc.1", path = "crates/agent-orchestrator" }
+runtime-adapters = { version = "0.5.0-rc.1", path = "crates/runtime-adapters" }
+skill-lifecycle = { version = "0.5.0-rc.1", path = "crates/skill-lifecycle" }
+execution-engine = { version = "0.5.0-rc.1", path = "crates/execution-engine" }
 
 tokio = { version = "1.38", features = ["full"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "default-tls"] }
@@ -51,3 +55,5 @@ uuid = { version = "1.8", features = ["v4", "serde"] }
 chrono = { version = "0.4", features = ["serde"] }
 async-trait = "0.1"
 rusqlite = { version = "0.32", features = ["bundled"] }
+fd-lock = "4"
+ort = { version = "2.0.0-rc.10", default-features = false, features = ["std", "load-dynamic"] }

@@ -4,6 +4,15 @@ version.workspace = true
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation.workspace = true
+rust-version.workspace = true
+description = "Cross-process locked transactional skill installation and rollback"
+keywords = ["ai-agents", "skills", "lifecycle", "transactions"]
+categories = ["development-tools", "filesystem"]
+readme = "../../README.md"
+publish = false
 
 [dependencies]
 skill-registry = { workspace = true }
@@ -17,4 +26,4 @@ thiserror = { workspace = true }
 uuid = { workspace = true }
 reqwest = { workspace = true }
 tokio = { workspace = true }
-fd-lock = "4"
+fd-lock = { workspace = true }

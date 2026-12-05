@@ -4,6 +4,14 @@ version.workspace = true
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation.workspace = true
+rust-version.workspace = true
+description = "End-to-end orchestration facade for Automatic Agent Skill Router"
+keywords = ["ai-agents", "skill-router", "orchestration", "search"]
+categories = ["development-tools"]
+readme = "../../README.md"
 
 [features]
 default = []

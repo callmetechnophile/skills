@@ -4,6 +4,15 @@ version.workspace = true
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation.workspace = true
+rust-version.workspace = true
+description = "Component-bounded issue decomposition for Automatic Agent Skill Router"
+keywords = ["ai-agents", "issue-triage", "decomposition", "planning"]
+categories = ["development-tools", "text-processing"]
+readme = "../../README.md"
+publish = false
 
 [dependencies]
 task-intelligence = { workspace = true }
