@@ -210,6 +210,7 @@ struct TestInstallHooks {
     content_fixture: Option<String>,
     files_fixture: Option<Vec<(String, String)>>,
     commit_sha_fixture: Option<String>,
+    pause_after_replace_ready_file: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone)]
@@ -244,10 +245,12 @@ const BLOCKED_BINARY_EXTENSIONS: &[&str] = &[
     "jar", "pyc", "pyo", "o", "a", "lib", "obj", "iso", "dmg", "pkg", "deb", "rpm",
 ];
 
-pub fn validate_relative_skill_path(rel: &str) -> Result<String, LifecycleError> {
+/// Validates relative directory paths (segments/traversal/control/drive checks)
+/// without applying the upstream file-extension ban.
+pub fn validate_relative_dir_path(rel: &str) -> Result<String, LifecycleError> {
     if rel.is_empty() {
         return Err(LifecycleError::InvalidPath(
-            "Empty relative file path.".to_string(),
+            "Empty relative directory path.".to_string(),
         ));
     }
     if rel.contains('\0') || rel.chars().any(|c| c.is_control()) {
@@ -258,7 +261,7 @@ pub fn validate_relative_skill_path(rel: &str) -> Result<String, LifecycleError>
     }
     if rel.contains('\\') {
         return Err(LifecycleError::InvalidPath(format!(
-            "Invalid backslash separator in upstream path '{}'.",
+            "Invalid backslash separator in path '{}'.",
             rel
         )));
     }
@@ -268,7 +271,6 @@ pub fn validate_relative_skill_path(rel: &str) -> Result<String, LifecycleError>
             rel
         )));
     }
-    // Reject Windows drive prefixes like C: or D:/
     let bytes = rel.as_bytes();
     if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
         return Err(LifecycleError::InvalidPath(format!(
@@ -294,7 +296,11 @@ pub fn validate_relative_skill_path(rel: &str) -> Result<String, LifecycleError>
         clean_parts.push(segment);
     }
 
-    let normalized = clean_parts.join("/");
+    Ok(clean_parts.join("/"))
+}
+
+pub fn validate_relative_skill_path(rel: &str) -> Result<String, LifecycleError> {
+    let normalized = validate_relative_dir_path(rel)?;
     if let Some(ext) = Path::new(&normalized).extension().and_then(|e| e.to_str()) {
         let ext_lower = ext.to_lowercase();
         if BLOCKED_BINARY_EXTENSIONS.contains(&ext_lower.as_str()) {
@@ -440,22 +446,55 @@ impl InstalledTracker {
         }
     }
 
+    fn remove_path_any(path: &Path) -> std::io::Result<()> {
+        match std::fs::symlink_metadata(path) {
+            Ok(meta) => {
+                if meta.file_type().is_dir() {
+                    std::fs::remove_dir_all(path)
+                } else {
+                    std::fs::remove_file(path)
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e),
+        }
+    }
+
     pub fn with_shared_lock<F, T>(&self, f: F) -> Result<T, LifecycleError>
     where
         F: FnOnce() -> Result<T, LifecycleError>,
     {
         let lock_path = self.lock_file_path();
-        if let Some(parent) = lock_path.parent() {
-            if !parent.as_os_str().is_empty() {
-                std::fs::create_dir_all(parent)?;
+        let rw_open = (|| -> std::io::Result<std::fs::File> {
+            if let Some(parent) = lock_path.parent() {
+                if !parent.as_os_str().is_empty() {
+                    std::fs::create_dir_all(parent)?;
+                }
             }
-        }
-        let file = std::fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(&lock_path)?;
+            std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .create(true)
+                .truncate(false)
+                .open(&lock_path)
+        })();
+
+        let file = match rw_open {
+            Ok(f) => f,
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+                match std::fs::OpenOptions::new().read(true).open(&lock_path) {
+                    Ok(ro_file) => ro_file,
+                    Err(ro_err)
+                        if ro_err.kind() == std::io::ErrorKind::NotFound
+                            && self.ledger_path.exists() =>
+                    {
+                        return f();
+                    }
+                    Err(ro_err) => return Err(LifecycleError::Io(ro_err)),
+                }
+            }
+            Err(e) => return Err(LifecycleError::Io(e)),
+        };
         let rw = fd_lock::RwLock::new(file);
         let start = std::time::Instant::now();
         loop {
@@ -525,9 +564,9 @@ impl InstalledTracker {
             }
         };
 
-        let dest_rel = validate_relative_skill_path(&tx.dest_rel_dir)?;
-        let staging_rel = validate_relative_skill_path(&tx.staging_rel_dir)?;
-        let backup_rel = validate_relative_skill_path(&tx.backup_rel_dir)?;
+        let dest_rel = validate_relative_dir_path(&tx.dest_rel_dir)?;
+        let staging_rel = validate_relative_dir_path(&tx.staging_rel_dir)?;
+        let backup_rel = validate_relative_dir_path(&tx.backup_rel_dir)?;
         let dest_dir = self.root_dir.join(&dest_rel);
         let staging_dir = self.root_dir.join(&staging_rel);
         let backup_dir = self.root_dir.join(&backup_rel);
@@ -593,11 +632,11 @@ impl InstalledTracker {
                     tx_path.display()
                 )));
             }
-            if backup_dir.exists() {
-                std::fs::remove_dir_all(&backup_dir)?;
+            if std::fs::symlink_metadata(&backup_dir).is_ok() {
+                Self::remove_path_any(&backup_dir)?;
             }
-            if staging_dir.exists() {
-                std::fs::remove_dir_all(&staging_dir)?;
+            if std::fs::symlink_metadata(&staging_dir).is_ok() {
+                Self::remove_path_any(&staging_dir)?;
             }
             std::fs::remove_file(&tx_path)?;
             return Ok(());
@@ -605,17 +644,17 @@ impl InstalledTracker {
 
         // Pre-commit crash recovery: never silently bless unverified content
         if tx.had_existing_dir {
-            if backup_dir.exists() {
-                if dest_dir.exists() {
-                    std::fs::remove_dir_all(&dest_dir)?;
+            if std::fs::symlink_metadata(&backup_dir).is_ok() {
+                if std::fs::symlink_metadata(&dest_dir).is_ok() {
+                    Self::remove_path_any(&dest_dir)?;
                 }
                 std::fs::rename(&backup_dir, &dest_dir)?;
             }
-        } else if dest_dir.exists() {
-            std::fs::remove_dir_all(&dest_dir)?;
+        } else if std::fs::symlink_metadata(&dest_dir).is_ok() {
+            Self::remove_path_any(&dest_dir)?;
         }
-        if staging_dir.exists() {
-            std::fs::remove_dir_all(&staging_dir)?;
+        if std::fs::symlink_metadata(&staging_dir).is_ok() {
+            Self::remove_path_any(&staging_dir)?;
         }
         let rolled_back_tx = PendingTx {
             stage: TxStage::RolledBack,
@@ -740,10 +779,10 @@ impl InstalledTracker {
                 s.skill_id == skill.skill_id || (s.source == skill.source && s.name == skill.name)
             });
 
-            validate_relative_skill_path(&skill.installation_path)?;
+            validate_relative_dir_path(&skill.installation_path)?;
             if let Some(idx) = existing_idx {
                 let existing = &ledger.installed[idx];
-                let existing_rel = validate_relative_skill_path(&existing.installation_path)?;
+                let existing_rel = validate_relative_dir_path(&existing.installation_path)?;
                 if !force {
                     let skill_dir = self.root_dir.join(&existing_rel);
                     if skill_dir.exists() {
@@ -834,7 +873,7 @@ impl InstalledTracker {
         let mut missing = 0;
 
         for skill in &ledger.installed {
-            let validated_rel = match validate_relative_skill_path(&skill.installation_path) {
+            let validated_rel = match validate_relative_dir_path(&skill.installation_path) {
                 Ok(rel) => rel,
                 Err(e) => {
                     missing += 1;
@@ -1564,6 +1603,14 @@ impl InstalledTracker {
                 });
             }
 
+            let _ = Self::sync_parent_dir(&dest_abs_dir);
+
+            #[cfg(test)]
+            if let Some(ref ready_file) = hooks.pause_after_replace_ready_file {
+                let _ = std::fs::write(ready_file, b"ready");
+                std::thread::sleep(std::time::Duration::from_secs(30));
+            }
+
             let record = InstalledSkill {
                 skill_id: skill_id.clone(),
                 name: skill_name.clone(),
@@ -1630,6 +1677,37 @@ impl InstalledTracker {
             );
 
             if let Err(e) = ledger_res {
+                // If ledger rename already published this tx_id (e.g. post-rename sync_parent_dir failed),
+                // never roll back dest_abs_dir to V1; preserve the published destination and journal.
+                let tx_id_str = tx_id.to_string();
+                let already_published = !matches!(
+                    e,
+                    LifecycleError::OverwriteRefused(_) | LifecycleError::SecurityRejected(_)
+                ) && self
+                    .load_ledger_unlocked()
+                    .map(|l| {
+                        l.installed.iter().any(|s| {
+                            s.skill_id == skill_id && s.last_tx_id.as_deref() == Some(&tx_id_str)
+                        })
+                    })
+                    .unwrap_or(false);
+                if already_published {
+                    let committed_tx = PendingTx {
+                        stage: TxStage::Committed,
+                        ..pending_tx
+                    };
+                    let _ = self.write_tx_intent_unlocked(&committed_tx);
+                    return Err(LifecycleError::TransactionFailed {
+                        stage: "LedgerPostPublishSync".to_string(),
+                        message: format!(
+                            "Ledger entry for tx '{}' was already published before error ({}); preserved destination and Committed journal '{}'",
+                            tx_id,
+                            e,
+                            self.tx_intent_path().display()
+                        ),
+                    });
+                }
+
                 let mut rollback_notes = Vec::new();
                 #[cfg(test)]
                 let rm_res = if hooks.fail_stage == Some(FailStage::RollbackDestRemove) {
@@ -1753,9 +1831,9 @@ impl InstalledTracker {
             };
             let _ = self.write_tx_intent_unlocked(&committed_tx);
 
-            let mut backup_cleaned = !had_existing_dir || !backup_dir.exists();
-            if had_existing_dir && backup_dir.exists() {
-                match std::fs::remove_dir_all(&backup_dir) {
+            let mut backup_cleaned = !had_existing_dir || std::fs::symlink_metadata(&backup_dir).is_err();
+            if had_existing_dir && std::fs::symlink_metadata(&backup_dir).is_ok() {
+                match Self::remove_path_any(&backup_dir) {
                     Ok(()) => backup_cleaned = true,
                     Err(e) => {
                         eprintln!(
@@ -3812,6 +3890,152 @@ mod tests {
         assert!(!tracker.tx_intent_path().exists());
         assert!(!temp_dir.join(".agents/skills/demo").exists());
         assert!(tracker.list_skills().unwrap().is_empty());
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[tokio::test]
+    async fn test_skill_dir_with_blocked_extension_name_verifies_and_installs() {
+        let temp_dir =
+            std::env::temp_dir().join(format!("test_bin_dir_name_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&temp_dir).unwrap();
+        let tracker = create_test_tracker(&temp_dir);
+
+        let opts = InstallOptions {
+            repo: "owner/repo".to_string(),
+            skill: "my-tool.bin".to_string(),
+            ..Default::default()
+        };
+        let mut hooks = v2_install_hooks();
+        hooks.tree_fixture = Some(vec![GitTreeItem {
+            path: "skills/my-tool.bin/SKILL.md".to_string(),
+            item_type: "blob".to_string(),
+            mode: Some("100644".to_string()),
+            size: Some(46),
+            sha: "0".repeat(40),
+        }]);
+
+        let installed = tracker
+            .install_skill_with_hooks(&opts, hooks)
+            .await
+            .unwrap();
+        assert_eq!(installed.installation_path, ".agents/skills/my-tool.bin");
+        assert_eq!(tracker.verify_skills().unwrap().intact, 1);
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[tokio::test]
+    async fn test_force_install_over_regular_file_cleans_backup_and_recovers() {
+        let temp_dir =
+            std::env::temp_dir().join(format!("test_force_file_dest_{}", uuid::Uuid::new_v4()));
+        let skills_base = temp_dir.join(".agents/skills");
+        std::fs::create_dir_all(&skills_base).unwrap();
+        std::fs::write(skills_base.join("demo"), b"regular-file-at-dest").unwrap();
+
+        let tracker = create_test_tracker(&temp_dir);
+        let opts = InstallOptions {
+            repo: "owner/repo".to_string(),
+            skill: "demo".to_string(),
+            force: true,
+            ..Default::default()
+        };
+
+        let installed = tracker
+            .install_skill_with_hooks(&opts, v2_install_hooks())
+            .await
+            .unwrap();
+        assert_eq!(installed.name, "demo");
+        assert!(!tracker.tx_intent_path().exists());
+        assert!(skills_base.join("demo").is_dir());
+        assert_eq!(tracker.verify_skills().unwrap().intact, 1);
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_shared_lock_succeeds_in_readonly_ledger_dir() {
+        let temp_dir =
+            std::env::temp_dir().join(format!("test_ro_shared_lock_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&temp_dir).unwrap();
+        let tracker = create_test_tracker(&temp_dir);
+        seed_existing_v1_skill(&temp_dir, &tracker);
+
+        // Remove lock file and make directory read-only
+        let _ = std::fs::remove_file(tracker.lock_file_path());
+        let mut perms = std::fs::metadata(&temp_dir).unwrap().permissions();
+        perms.set_readonly(true);
+        std::fs::set_permissions(&temp_dir, perms).unwrap();
+
+        let listed = tracker.list_skills().unwrap();
+        assert_eq!(listed.len(), 1);
+        let verified = tracker.verify_skills().unwrap();
+        assert_eq!(verified.intact, 1);
+
+        let mut rw_perms = std::fs::metadata(&temp_dir).unwrap().permissions();
+        #[allow(clippy::permissions_set_readonly_false)]
+        rw_perms.set_readonly(false);
+        let _ = std::fs::set_permissions(&temp_dir, rw_perms);
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_real_installer_child_kill_after_replace_before_commit_recovers() {
+        if let Ok(root_str) = std::env::var("SR_REAL_INSTALL_KILL_ROOT") {
+            let root = PathBuf::from(root_str);
+            let tracker = create_test_tracker(&root);
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            let opts = InstallOptions {
+                repo: "owner/repo".to_string(),
+                skill: "demo".to_string(),
+                force: true,
+                ..Default::default()
+            };
+            let mut hooks = v2_install_hooks();
+            hooks.pause_after_replace_ready_file = Some(root.join("replace_done"));
+            let _ = rt.block_on(tracker.install_skill_with_hooks(&opts, hooks));
+            return;
+        }
+
+        let temp_dir =
+            std::env::temp_dir().join(format!("test_real_kill_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&temp_dir).unwrap();
+        let tracker = create_test_tracker(&temp_dir);
+        let v1_hash = seed_existing_v1_skill(&temp_dir, &tracker);
+
+        let exe = std::env::current_exe().unwrap();
+        let mut child = std::process::Command::new(&exe)
+            .env("SR_REAL_INSTALL_KILL_ROOT", temp_dir.to_str().unwrap())
+            .args([
+                "--exact",
+                "tests::test_real_installer_child_kill_after_replace_before_commit_recovers",
+            ])
+            .spawn()
+            .unwrap();
+
+        let ready = temp_dir.join("replace_done");
+        let start = std::time::Instant::now();
+        while !ready.exists() {
+            if start.elapsed() > std::time::Duration::from_secs(10) {
+                let _ = child.kill();
+                panic!("Timed out waiting for child installer to pause after FilesystemReplace");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        child.kill().unwrap();
+        let _ = child.wait();
+
+        assert!(tracker.tx_intent_path().exists());
+        tracker.recover().unwrap();
+        assert!(!tracker.tx_intent_path().exists());
+        assert_eq!(
+            compute_directory_sha256(&temp_dir.join(".agents/skills/demo")).unwrap(),
+            v1_hash
+        );
+        assert_eq!(tracker.verify_skills().unwrap().intact, 1);
 
         let _ = std::fs::remove_dir_all(&temp_dir);
     }

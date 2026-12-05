@@ -169,6 +169,21 @@
 
 ---
 
+## Iteration 10 — CodeRabbit Review & Remediation (`2026-12-05`)
+
+- **Task:** `V0.5-CODERABBIT-REMEDIATION`
+- **Status:** **PASS**
+- **CodeRabbit Review:** `https://github.com/callmetechnophile/skills/pull/6#pullrequestreview-6205063360` (`575101c2`)
+- **Fixes Applied (`crates/skill-lifecycle/src/lib.rs`):**
+  - Split `validate_relative_dir_path` from `validate_relative_skill_path` so directory names with extensions (e.g. `my-tool.bin`) are not blocked (`test_skill_dir_with_blocked_extension_name_verifies_and_installs`).
+  - Added `remove_path_any` for regular-file backups under `--force` (`test_force_install_over_regular_file_cleans_backup_and_recovers`).
+  - Added read-only fallback in `with_shared_lock` (`test_shared_lock_succeeds_in_readonly_ledger_dir`).
+  - Prevented post-rename `sync_parent_dir` failure from rolling back `dest_abs_dir` after ledger publication (`LedgerPostPublishSync`).
+  - Added `test_real_installer_child_kill_after_replace_before_commit_recovers` pausing the real installer pipeline after `FilesystemReplace` and killing the child process.
+- **Local Validation (post-fix):** `cargo fmt --all -- --check` PASS, `cargo clippy --workspace --all-targets --all-features -- -D warnings` PASS, `cargo test -p skill-lifecycle`: `27/27` unit + `1/1` `m0_concurrency_repro` + `5/5` `m1_durability_tests` PASS.
+
+---
+
 ## Iteration 8 — P1 Durability & P2 Cache-Diagnostics Fixes (`2026-12-05`)
 
 - **Task:** `V0.5-P1-DURABILITY-FIXES`
@@ -206,3 +221,18 @@
 - **Reproduced Evidence:**
   - `m2-cold-onnx-bounded.json`: `173.21 MB` peak RSS, `73.83 s` cold compute, `43.91 texts/s`.
   - `m3-retrieval-eval.json`: `eval` `neural_only` `MRR@10=0.735`, `Rec@10=0.874`, `nDCG@10=0.742` (`V0.5-AC-08` remains `NOT VERIFIED`).
+
+---
+
+## Iteration 10 — CodeRabbit Review & Remediation (`2026-12-05`)
+
+- **Task:** `V0.5-CODERABBIT-REMEDIATION`
+- **Status:** **PASS**
+- **CodeRabbit Review:** `https://github.com/callmetechnophile/skills/pull/6#pullrequestreview-6205063360` (`575101c2`)
+- **Fixes Applied (`crates/skill-lifecycle/src/lib.rs`):**
+  - Split `validate_relative_dir_path` from `validate_relative_skill_path` so directory names with extensions (e.g. `my-tool.bin`) are not blocked (`test_skill_dir_with_blocked_extension_name_verifies_and_installs`).
+  - Added `remove_path_any` for regular-file backups under `--force` (`test_force_install_over_regular_file_cleans_backup_and_recovers`).
+  - Added read-only fallback in `with_shared_lock` (`test_shared_lock_succeeds_in_readonly_ledger_dir`).
+  - Prevented post-rename `sync_parent_dir` failure from rolling back `dest_abs_dir` after ledger publication (`LedgerPostPublishSync`).
+  - Added `test_real_installer_child_kill_after_replace_before_commit_recovers` pausing the real installer pipeline after `FilesystemReplace` and killing the child process.
+- **Local Validation (post-fix):** `cargo fmt --all -- --check` PASS, `cargo clippy --workspace --all-targets --all-features -- -D warnings` PASS, `cargo test -p skill-lifecycle`: `27/27` unit + `1/1` `m0_concurrency_repro` + `5/5` `m1_durability_tests` PASS.
