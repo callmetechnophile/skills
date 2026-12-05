@@ -184,6 +184,7 @@ impl Default for InstallLimits {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum FailStage {
     FilesystemReplace,
+    FilesystemReplaceBackupRestore,
     LedgerCommit,
     RollbackDestRemove,
     RollbackBackupRestore,
@@ -1414,25 +1415,83 @@ impl InstalledTracker {
 
             if let Err(e) = replace_res {
                 let mut notes = Vec::new();
-                if let Err(rm_err) = std::fs::remove_dir_all(&staging_dir) {
-                    notes.push(format!("staging cleanup error: {}", rm_err));
+                if staging_dir.exists() {
+                    if let Err(rm_err) = std::fs::remove_dir_all(&staging_dir) {
+                        notes.push(format!("staging cleanup error: {}", rm_err));
+                    }
                 }
                 if had_existing_dir && backup_dir.exists() {
-                    if let Err(rb_err) = std::fs::rename(&backup_dir, &dest_abs_dir) {
+                    #[cfg(test)]
+                    let restore_res = if hooks.fail_stage
+                        == Some(FailStage::FilesystemReplaceBackupRestore)
+                    {
+                        Err(std::io::Error::other(
+                            "Injected FilesystemReplaceBackupRestore failure",
+                        ))
+                    } else {
+                        std::fs::rename(&backup_dir, &dest_abs_dir)
+                    };
+                    #[cfg(not(test))]
+                    let restore_res = std::fs::rename(&backup_dir, &dest_abs_dir);
+
+                    if let Err(rb_err) = restore_res {
                         notes.push(format!("backup restore error: {}", rb_err));
                     }
                 }
-                let _ = std::fs::remove_file(self.tx_intent_path());
-                let extra = if notes.is_empty() {
-                    String::new()
+
+                let rollback_verified = if had_existing_dir {
+                    dest_abs_dir.is_dir() && !backup_dir.exists()
                 } else {
-                    format!(" ({})", notes.join("; "))
+                    !dest_abs_dir.exists()
                 };
+                if !rollback_verified && notes.is_empty() {
+                    notes.push("post-rollback filesystem verification failed".to_string());
+                }
+
+                if notes.is_empty() {
+                    let rolled_back_tx = PendingTx {
+                        stage: TxStage::RolledBack,
+                        ..pending_tx
+                    };
+                    if let Err(journal_err) = self.write_tx_intent_unlocked(&rolled_back_tx) {
+                        return Err(LifecycleError::TransactionFailed {
+                            stage: "FilesystemReplaceJournalCleanupFailed".to_string(),
+                            message: format!(
+                                "Filesystem replacement failed ({}) and rollback completed, but journal '{}' could not be marked RolledBack: {}",
+                                e,
+                                self.tx_intent_path().display(),
+                                journal_err
+                            ),
+                        });
+                    }
+                    if let Err(journal_err) = std::fs::remove_file(self.tx_intent_path()) {
+                        return Err(LifecycleError::TransactionFailed {
+                            stage: "FilesystemReplaceJournalCleanupFailed".to_string(),
+                            message: format!(
+                                "Filesystem replacement failed ({}) and rollback completed, but RolledBack journal '{}' could not be removed: {}",
+                                e,
+                                self.tx_intent_path().display(),
+                                journal_err
+                            ),
+                        });
+                    }
+                    return Err(LifecycleError::TransactionFailed {
+                        stage: "FilesystemReplace".to_string(),
+                        message: format!(
+                            "Failed to move staged directory into destination; filesystem rolled back: {}",
+                            e
+                        ),
+                    });
+                }
+
                 return Err(LifecycleError::TransactionFailed {
-                    stage: "FilesystemReplace".to_string(),
+                    stage: "FilesystemReplaceRollbackIncomplete".to_string(),
                     message: format!(
-                        "Failed to move staged directory into destination: {}{}",
-                        e, extra
+                        "Filesystem replacement failed ({}) and rollback was incomplete ({}); recovery required for tx '{}' using preserved journal '{}'",
+                        e,
+                        notes.join("; "),
+                        tx_id,
+                        self.tx_intent_path().display()
                     ),
                 });
             }
@@ -3359,6 +3418,52 @@ mod tests {
         assert!(!tracker.tx_intent_path().exists());
         assert!(!backup_dir.exists());
         assert_eq!(compute_directory_sha256(&dest_dir).unwrap(), v1_hash);
+        assert_eq!(tracker.verify_skills().unwrap().intact, 1);
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+ 
+    #[tokio::test]
+    async fn test_filesystem_replace_backup_restore_failure_preserves_journal_and_recovers() {
+        let temp_dir = std::env::temp_dir().join(format!("test_replace_rb_fail_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&temp_dir).unwrap();
+        let tracker = create_test_tracker(&temp_dir);
+        let v1_hash = seed_existing_v1_skill(&temp_dir, &tracker);
+
+        let opts = InstallOptions {
+            repo: "owner/repo".to_string(),
+            skill: "demo".to_string(),
+            force: true,
+            ..Default::default()
+        };
+        let mut hooks = v2_install_hooks();
+        hooks.fail_stage = Some(FailStage::FilesystemReplaceBackupRestore);
+
+        let err = tracker.install_skill_with_hooks(&opts, hooks).await.unwrap_err();
+        assert!(matches!(
+            err,
+            LifecycleError::TransactionFailed { ref stage, ref message }
+                if stage == "FilesystemReplaceRollbackIncomplete"
+                    && message.contains("recovery required")
+                    && message.contains(".skill-router-tx.json")
+        ));
+
+        assert!(tracker.tx_intent_path().exists());
+        let pending: PendingTx =
+            serde_json::from_str(&std::fs::read_to_string(tracker.tx_intent_path()).unwrap())
+                .unwrap();
+        assert_eq!(pending.stage, TxStage::Prepared);
+        let backup_dir = temp_dir.join(&pending.backup_rel_dir);
+        assert!(backup_dir.is_dir());
+        assert_eq!(compute_directory_sha256(&backup_dir).unwrap(), v1_hash);
+
+        tracker.recover().unwrap();
+        assert!(!tracker.tx_intent_path().exists());
+        assert!(!backup_dir.exists());
+        assert_eq!(
+            compute_directory_sha256(&temp_dir.join(".agents/skills/demo")).unwrap(),
+            v1_hash
+        );
         assert_eq!(tracker.verify_skills().unwrap().intact, 1);
 
         let _ = std::fs::remove_dir_all(&temp_dir);
