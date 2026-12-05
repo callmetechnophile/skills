@@ -1,42 +1,42 @@
 # Skill Router V0.5 — Independent Blinded Annotation Instructions (`V0.5-AC-08`)
 
-## 1. Purpose & Independence Requirements
+## 1. What You Receive vs. What Remains Private
 
-- **Goal:** Independently audit the relevance labels for `benchmarks/v0.5/real_queries_v3.json` (`96` queries: `60` `tune`, `36` held-out `eval`, including `6` out-of-domain negative queries).
-- **Minimum Reviewers:** At least **two (2) independent human reviewers** (`Reviewer A` and `Reviewer B`) who did **not** author the provisional labels.
-- **Blindness Rules:**
-  - Candidate lists in `blinded_candidates.json`, `reviewer_a_template.csv`, and `reviewer_b_template.csv` are deduplicated across retrieval systems (`bm25`, `3gram`, `neural_only`, `rrf_w065`, `calibrated_w065`, etc.) and **shuffled deterministically** (`seed = 20261206`).
-  - No retrieval mode names, model scores, ranking positions, or prior author labels are exposed.
-  - Reviewers must grade **independently** without discussing labels until after both CSVs are submitted for agreement measurement and adjudication.
-  - **Held-out discipline:** `eval` split labels (`36` queries) must never be used to tune retrieval weights or thresholds.
+- **Reviewer-Facing Files (`reviewer/` + this document):**
+  - `ANNOTATOR_INSTRUCTIONS.md` (this guide)
+  - `reviewer/blinded_candidates.json` (`96` blinded queries `Q001`–`Q096`, `532` candidate pairs)
+  - Your assigned CSV template (`reviewer/reviewer_a_template.csv` **or** `reviewer/reviewer_b_template.csv`)
+- **Private Internal Data (Inaccessible to Reviewers):**
+  - `private/reconciliation_mapping.json` (original `tXX`/`eXX` IDs, `tune`/`eval` partition, `domain`, `formulation`, provisional author labels, candidate provenance)
+  - `MANIFEST.json` (randomization seed, source SHA-256 hashes)
+  - `benchmarks/v0.5/real_queries_v3.json` and `docs/release/v0.5/evidence/m3-retrieval-eval.json`
 
-## 2. Graded Relevance Rubric
+## 2. Independence & Pseudonymous Identification
 
-Assign exactly one integer grade `{0, 1, 2}` to each `(query_id, skill_id)` row in your template CSV:
+- At least **two (2) independent reviewers** must grade all `532` pairs without discussing judgments before submission.
+- Each CSV template includes a pseudonymous `reviewer_id` column (`reviewer_a`, `reviewer_b`, or your assigned pseudonym). Do **not** include private personal information.
+- Query order and candidate order are randomized; position carries no ranking signal.
 
-| Grade | Label | Criteria |
+## 3. Exact Grading Scale (`0` / `1` / `2`)
+
+Assign one integer grade `{0, 1, 2}` per `(blind_query_id, skill_id)` row:
+
+| Grade | Meaning | Criteria |
 |---|---|---|
-| **`2`** | **Highly Relevant** | Primary / authoritative skill directly addressing the query's core domain, technology, and task. |
-| **`1`** | **Partially Relevant** | Supporting, adjacent, or closely related skill that is plausibly useful for the query, though not the primary match. |
-| **`0`** | **Not Relevant** | Unrelated, wrong domain, or merely shares an accidental keyword without solving the user's task. |
+| **`0`** | **Irrelevant** | Unrelated domain/task, or only shares an accidental keyword without solving the query. |
+| **`1`** | **Partially relevant** | Adjacent, supporting, or secondary skill that is plausibly helpful but not the primary match. |
+| **`2`** | **Strongly relevant** | Primary / authoritative skill directly addressing the query's core domain and task. |
 
-> **Out-of-domain queries:** Some queries intentionally have **no** relevant skills in the `3,242`-skill corpus. Grade every candidate `0` if none are relevant.
+> Some queries have **no** relevant skills in the corpus; grade every candidate `0` when none apply.
 
-## 3. Workflow
+## 4. Candidate Coverage Policy
 
-1. **Recruitment & Handoff:** Assign `reviewer_a_template.csv` to Reviewer A and `reviewer_b_template.csv` to Reviewer B.
-2. **Independent Grading:** Each reviewer fills in the `grade` column (`0`, `1`, or `2`) and optional `notes` column for all rows, saving as `reviewer_a_completed.csv` and `reviewer_b_completed.csv`.
-3. **Agreement & Disagreement Report:** Run:
-   ```bash
-   python benchmarks/v0.5/annotation_package/score_annotations.py \
-     --reviewer-a reviewer_a_completed.csv \
-     --reviewer-b reviewer_b_completed.csv \
-     --out-disagreements disagreements.csv
-   ```
-   This reports:
-   - Raw agreement percentage
-   - Unweighted and quadratic-weighted Cohen's kappa ($\kappa$)
-   - Krippendorff's alpha ($\alpha$, ordinal and nominal)
-   - Per-query disagreement breakdown
-4. **Adjudication & Freeze:** Adjudicate every row in `disagreements.csv`, re-run `score_annotations.py --adjudicated adjudicated.csv --out-dataset benchmarks/v0.5/real_queries_v3_human_audited.json` to set `review_status: "human-audited-v3"` and compute the new dataset SHA-256, then re-run `v05_retrieval_eval --enforce-live`.
-5. **Sample-Size Limitation:** The held-out `eval` split contains `36` queries (`33` positive, `3` negative). Report 95% confidence intervals alongside point estimates and do not overstate broad generalization from `36` queries.
+- Candidate pools are constructed deterministically from `union(provisional_relevant_pool, top3_ids across all 9 retrieval modes in m3-retrieval-eval.json)`, yielding `532` unique `(query, skill)` pairs across `96` queries.
+- **Protocol Note:** `benchmarks/v0.5/review_protocol.md` describes a top-10 candidate pool, whereas the recorded V0.5 evaluation artifact (`docs/release/v0.5/evidence/m3-retrieval-eval.json`) stores `top3_ids` per mode. Rather than fabricating candidates outside the recorded evidence, `v1.2.0` uses the exact recorded `top3_ids` unioned with provisional candidates.
+
+## 5. Submission Format & Disagreement-Resolution Procedure
+
+1. Fill in `grade` (`0`, `1`, or `2`) for **every** row (`532` rows; blank or duplicate rows are rejected fail-closed) and optional `notes`.
+2. Submit your completed CSV independently to the coordinator.
+3. The coordinator runs `score_annotations.py` to compute raw agreement, unweighted and quadratic-weighted Cohen's $\kappa$ (with 95% bootstrap CI), and nominal and ordinal Krippendorff's $\alpha$, and exports `disagreements.csv`.
+4. **Explicit Adjudication Required:** Every disagreement row (`grade_a != grade_b`) must be explicitly adjudicated with `adjudicator_id`, `adjudicated_grade` $\in \{0, 1, 2\}$, `rationale`, and `adjudicated_at_utc`. There is **no** automatic fallback to Reviewer A's grade; incomplete adjudication logs fail closed and block dataset export.
