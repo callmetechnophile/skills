@@ -27,7 +27,7 @@ Skill Router operates as a single compiled native binary (`skill-router`) backed
   - Static trust scanning (`TrustScanner` / `TrustPolicy`) and canonical length-prefixed SHA-256 directory verification.
   - Cross-process `fd-lock` advisory locking, `.skill-router-tx.json` crash recovery, and dangling-symlink-safe rollback (`install-skill`, `verify-skills`, `list-skills`, `check-updates`).
 - **Planned / Deferred:**
-  - `V0.5-AC-08`: Independent blinded human relevance annotation (`NOT VERIFIED`).
+  - `V0.5-AC-08`: Independent blinded human relevance annotation (`NOT VERIFIED`; annotation package `v1.3.0` also provides single-reviewer provisional evaluation via `score_annotations.py --mode single` -> `single-reviewer-provisional`, which keeps `V0.5-AC-08: NOT VERIFIED` and hard-blocks `human-audited-v3` promotion).
   - `V0.6` ([Issue #8](https://github.com/callmetechnophile/skills/issues/8)): Absolute retrieval confidence calibration and out-of-domain query abstention.
   - `OPT-03`: Optional `ratatui` TUI (deferred).
 
@@ -89,7 +89,7 @@ Skill Router is currently **installed from source** (no prebuilt binary releases
 - **Windows** (`windows-latest`)
 
 ### Prerequisites
-- **Rust Toolchain:** `stable` (Edition `2021`, with `cargo`, `rustfmt`, `clippy`)
+- **Rust Toolchain:** `stable` (Edition `2021`, with `cargo`, `rustfmt`, `clippy`). On Windows, the default MSVC target requires Visual Studio C++ Build Tools (`link.exe`); alternatively install and invoke the GNU toolchain (`cargo +stable-x86_64-pc-windows-gnu ...`).
 - **Git**
 - **SQLite / FTS5:** Bundled via `rusqlite` (`features = ["bundled"]`); no system SQLite installation required.
 - **Node.js `>= 20` (Optional, tests/parity only):** Required only for `npm run test:legacy-archive` and `scripts/parity-harness.mjs`.
@@ -220,7 +220,7 @@ Measured on Windows 11 (`AMD Ryzen 7 250`, `23.31 GB RAM`, `rustc 1.100.0`, `onn
   - `neural_only`: `MRR@10 = 0.735 ± 0.111`, `Rec@10 = 0.874 ± 0.073`, `nDCG@10 = 0.742 ± 0.082`, `P50 = 21.80 ms`
   - `calibrated_w065`: `MRR@10 = 0.659 ± 0.114`, `Rec@10 = 0.793 ± 0.095`, `nDCG@10 = 0.661 ± 0.085`, `P50 = 22.15 ms`
 
-> **Important:** These retrieval metrics are **provisional** on an author-curated dataset and **must not** be presented as independently human-validated until `V0.5-AC-08` is completed using `benchmarks/v0.5/annotation_package/`.
+> **Important:** These retrieval metrics are **provisional** on an author-curated dataset and **must not** be presented as independently human-validated until `V0.5-AC-08` is completed using `benchmarks/v0.5/annotation_package/` (`v1.3.0`). A single reviewer can run `score_annotations.py --mode single --reviewer-single <csv>` to produce `single-reviewer-provisional` summaries, which intentionally suppress inter-rater agreement, keep `V0.5-AC-08: NOT VERIFIED`, and hard-block `human-audited-v3` promotion.
 
 ---
 
@@ -246,7 +246,10 @@ CI (`.github/workflows/test.yml`) runs across `ubuntu-latest`, `macos-latest`, a
 - `npm run verify:router` and `npm run test:router` (validates [router.md](router.md) skill index synchronization, metadata completeness, and drift detection)
 - `Linux Strict Network-Isolated Offline ONNX Test` (runs inside an isolated Linux network namespace)
 - `Optional Live ONNX Model Verification` (manual `workflow_dispatch` only; skipped on push/PR)
-- Annotation pipeline validation: `python benchmarks/v0.5/annotation_package/validate_package.py` and `python benchmarks/v0.5/annotation_package/test_annotation_pipeline.py -v`
+
+Local annotation package validation (not run in `.github/workflows/test.yml`):
+- `python benchmarks/v0.5/annotation_package/validate_package.py` and `python -m unittest discover -s benchmarks/v0.5/annotation_package -p "test_*.py" -v` (or `python benchmarks/v0.5/annotation_package/test_annotation_pipeline.py -v`)
+- Single-reviewer provisional scoring (`review_status = "single-reviewer-provisional"`, `V0.5-AC-08: NOT VERIFIED`): `python benchmarks/v0.5/annotation_package/score_annotations.py --mode single --reviewer-single <submission.csv> --out-dir <out>`
 
 ---
 

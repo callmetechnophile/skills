@@ -106,7 +106,12 @@ def validate_package(
         "neural_only",
         "rrf_w",
     )
-    for fname in ("blinded_candidates.json", "reviewer_a_template.csv", "reviewer_b_template.csv"):
+    for fname in (
+        "blinded_candidates.json",
+        "reviewer_a_template.csv",
+        "reviewer_b_template.csv",
+        "single_reviewer_template.csv",
+    ):
         text = (reviewer_dir / fname).read_text(encoding="utf-8")
         for forbidden in forbidden_tokens:
             if forbidden in text:
@@ -155,7 +160,11 @@ def validate_package(
     if seen_pairs != blind_doc["total_candidate_pairs"] or seen_pairs != manifest["total_candidate_pairs"]:
         raise ValueError(f"Total pair count mismatch: {seen_pairs}")
 
-    for tpl_name, expected_rev in (("reviewer_a_template.csv", "reviewer_a"), ("reviewer_b_template.csv", "reviewer_b")):
+    for tpl_name, expected_rev in (
+        ("reviewer_a_template.csv", "reviewer_a"),
+        ("reviewer_b_template.csv", "reviewer_b"),
+        ("single_reviewer_template.csv", "reviewer_single"),
+    ):
         with (reviewer_dir / tpl_name).open("r", encoding="utf-8", newline="") as f:
             rows = list(csv.DictReader(f))
         if len(rows) != seen_pairs:

@@ -58,7 +58,7 @@ class AnnotationPipelineTests(unittest.TestCase):
     def _write_verified_ind(self, path: Path, rev_a: str, sha_a: str, rev_b: str, sha_b: str) -> None:
         doc = {
             "schema_version": "1.0",
-            "package_version": "1.2.0",
+            "package_version": "1.3.0",
             "status": "VERIFIED",
             "independence_verified": True,
             "minimum_required_reviewers": 2,
@@ -88,7 +88,7 @@ class AnnotationPipelineTests(unittest.TestCase):
     # 1. Valid package passes integrity validation
     def test_01_valid_package_passes(self) -> None:
         m = validate_package.validate_package(PKG_DIR)
-        self.assertEqual(m["package_version"], "1.2.0")
+        self.assertEqual(m["package_version"], "1.3.0")
 
     # 2. Modified manifest artifact fails
     def test_02_modified_manifest_artifact_fails(self) -> None:
@@ -295,14 +295,21 @@ class AnnotationPipelineTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     score_annotations.analyze(ra, rb, PKG_DIR, self.source_dataset, out_dir, adjudicated_csv=write_adj(bad_t, "nt.csv"), independence_record=ind, synthetic_fixture=True)
 
-            # 28 & 31: valid adjudication + 96-query export
+            # 28 & 31: synthetic fixture blocked from human-audited-v3 export; real-record export succeeds
+            blocked_ds = t / "blocked_synthetic.json"
+            with self.assertRaises(ValueError):
+                score_annotations.analyze(
+                    ra, rb, PKG_DIR, self.source_dataset, out_dir, adjudicated_csv=write_adj(valid_rows, "ok_syn.csv"), out_dataset=blocked_ds, independence_record=ind, synthetic_fixture=True
+                )
+            self.assertFalse(blocked_ds.exists())
+
             out_ds = t / "human_audited.json"
             summary = score_annotations.analyze(
-                ra, rb, PKG_DIR, self.source_dataset, out_dir, adjudicated_csv=write_adj(valid_rows, "ok.csv"), out_dataset=out_ds, independence_record=ind, synthetic_fixture=True
+                ra, rb, PKG_DIR, self.source_dataset, out_dir, adjudicated_csv=write_adj(valid_rows, "ok.csv"), out_dataset=out_ds, independence_record=ind, synthetic_fixture=False
             )
             self.assertEqual(summary["adjudicated_count"], 4)
             self.assertEqual(summary["unresolved_disagreements"], 0)
-            self.assertEqual(summary["data_origin"], "SYNTHETIC_TEST_FIXTURE")
+            self.assertEqual(summary["data_origin"], "INDEPENDENT_SUBMISSION")
             exported = json.loads(out_ds.read_text(encoding="utf-8"))
             self.assertEqual(len(exported["queries"]), 96)
             self.assertEqual(exported["review_status"], "human-audited-v3")
@@ -325,6 +332,134 @@ class AnnotationPipelineTests(unittest.TestCase):
                 text=True,
             )
             self.assertNotEqual(res.returncode, 0)
+
+    def test_33_single_reviewer_provisional_success_and_provenance(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            t = Path(td)
+            rs = t / "rs.csv"
+            sha_s = self._write_csv(rs, "reviewer_single", lambda i: str(i % 3))
+            out_dir = t / "out_single"
+            out_ds = t / "provisional.json"
+            summary = score_annotations.analyze_single(
+                rs,
+                PKG_DIR,
+                self.source_dataset,
+                out_dir,
+                eval_json=ROOT / "docs" / "release" / "v0.5" / "evidence" / "m3-retrieval-eval.json",
+                out_dataset=out_ds,
+                synthetic_fixture=False,
+                submitted_at_utc="2026-12-06T03:00:00Z",
+            )
+            self.assertEqual(summary["evaluation_mode"], "single-reviewer")
+            self.assertEqual(summary["review_status"], "single-reviewer-provisional")
+            self.assertEqual(summary["ac08_status"], "NOT VERIFIED")
+            self.assertEqual(summary["data_origin"], "SINGLE_HUMAN_SUBMISSION")
+            self.assertEqual(summary["reviewer_id"], "reviewer_single")
+            self.assertEqual(summary["submission_sha256"], sha_s)
+            self.assertEqual(summary["package_version"], "1.3.0")
+            self.assertEqual(summary["annotation_units"], 532)
+            self.assertFalse(summary["inter_rater_agreement_applicable"])
+            self.assertFalse(summary["adjudication_required"])
+            self.assertIsNone(summary["cohens_kappa_quadratic"])
+            self.assertIsNone(summary["cohens_kappa_unweighted"])
+            self.assertIsNone(summary["krippendorffs_alpha_ordinal"])
+            self.assertIsNone(summary["krippendorffs_alpha_nominal"])
+            self.assertEqual(summary["undefined_reasons"]["cohens_kappa_quadratic"], "not_applicable_single_reviewer")
+            self.assertFalse((out_dir / "disagreements.csv").exists())
+            self.assertTrue((out_dir / "SINGLE_REVIEWER_SUMMARY.json").is_file())
+            self.assertIn("eval", summary["retrieval_metrics_top3_by_split"])
+            self.assertIn("neural_only", summary["retrieval_metrics_top3_by_split"]["eval"])
+
+            exported = json.loads(out_ds.read_text(encoding="utf-8"))
+            self.assertEqual(len(exported["queries"]), 96)
+            self.assertEqual(exported["review_status"], "single-reviewer-provisional")
+            self.assertEqual(exported["ac08_status"], "NOT VERIFIED")
+            self.assertEqual(exported["provisional_provenance"]["submission_sha256"], sha_s)
+
+    def test_34_single_reviewer_validation_failures(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            t = Path(td)
+            rs = t / "rs.csv"
+            out_dir = t / "out"
+            eval_json = ROOT / "docs" / "release" / "v0.5" / "evidence" / "m3-retrieval-eval.json"
+
+            # Incomplete coverage (dropped row)
+            self._write_csv(rs, "reviewer_single", lambda i: str(i % 3))
+            lines = rs.read_text(encoding="utf-8").splitlines()
+            rs.write_text("\n".join(lines[:-1]) + "\n", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                score_annotations.analyze_single(rs, PKG_DIR, self.source_dataset, out_dir, eval_json=eval_json, synthetic_fixture=True)
+
+            # Duplicate candidate annotation
+            self._write_csv(rs, "reviewer_single", lambda i: str(i % 3))
+            lines = rs.read_text(encoding="utf-8").splitlines()
+            rs.write_text("\n".join(lines + [lines[1]]) + "\n", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                score_annotations.analyze_single(rs, PKG_DIR, self.source_dataset, out_dir, eval_json=eval_json, synthetic_fixture=True)
+
+            # Invalid grades
+            for bad_grade in ("", "9", "-1", "abc"):
+                self._write_csv(rs, "reviewer_single", lambda i, bg=bad_grade: bg if i == 0 else str(i % 3))
+                with self.assertRaises(ValueError):
+                    score_annotations.analyze_single(rs, PKG_DIR, self.source_dataset, out_dir, eval_json=eval_json, synthetic_fixture=True)
+
+    def test_35_single_reviewer_promotion_blocked_and_synthetic_cli(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            t = Path(td)
+            rs = t / "rs.csv"
+            self._write_csv(rs, "reviewer_single", lambda i: str(i % 3))
+            out_dir = t / "out_cli"
+            out_ds = t / "cannot_promote.json"
+            eval_json = ROOT / "docs" / "release" / "v0.5" / "evidence" / "m3-retrieval-eval.json"
+
+            # Promotion attempt fails closed in API
+            with self.assertRaises(ValueError):
+                score_annotations.analyze_single(
+                    rs, PKG_DIR, self.source_dataset, out_dir, eval_json=eval_json, out_dataset=out_ds, promote_human_audited=True
+                )
+            self.assertFalse(out_ds.exists())
+
+            # Promotion attempt fails closed in CLI
+            res_promote = subprocess.run(
+                [
+                    sys.executable,
+                    str(PKG_DIR / "score_annotations.py"),
+                    "--mode",
+                    "single",
+                    "--reviewer-single",
+                    str(rs),
+                    "--out-dir",
+                    str(out_dir),
+                    "--out-dataset",
+                    str(out_ds),
+                    "--promote-human-audited",
+                ],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(res_promote.returncode, 0)
+            self.assertFalse(out_ds.exists())
+
+            # CLI --synthetic-fixture tags SINGLE_REVIEWER_SUMMARY.json as SYNTHETIC_TEST_FIXTURE
+            res_syn = subprocess.run(
+                [
+                    sys.executable,
+                    str(PKG_DIR / "score_annotations.py"),
+                    "--reviewer-single",
+                    str(rs),
+                    "--out-dir",
+                    str(out_dir),
+                    "--synthetic-fixture",
+                ],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(res_syn.returncode, 0, msg=res_syn.stderr)
+            summary = json.loads((out_dir / "SINGLE_REVIEWER_SUMMARY.json").read_text(encoding="utf-8"))
+            self.assertEqual(summary["data_origin"], "SYNTHETIC_TEST_FIXTURE")
+            self.assertEqual(summary["review_status"], "single-reviewer-provisional")
 
 
 if __name__ == "__main__":
