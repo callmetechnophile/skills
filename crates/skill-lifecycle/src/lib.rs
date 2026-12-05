@@ -1405,7 +1405,10 @@ impl InstalledTracker {
             }
 
             #[cfg(test)]
-            let replace_res = if hooks.fail_stage == Some(FailStage::FilesystemReplace) {
+            let replace_res = if matches!(
+                hooks.fail_stage,
+                Some(FailStage::FilesystemReplace) | Some(FailStage::FilesystemReplaceBackupRestore)
+            ) {
                 Err(std::io::Error::other("Injected FilesystemReplace failure"))
             } else {
                 std::fs::rename(&staging_dir, &dest_abs_dir)
