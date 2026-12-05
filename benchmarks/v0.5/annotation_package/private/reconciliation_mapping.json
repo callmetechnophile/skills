@@ -1,0 +1,3483 @@
+{
+  "package_version": "1.2.0",
+  "source_dataset": "benchmarks/v0.5/real_queries_v3.json",
+  "source_dataset_sha256": "57d0e7f964bd6676a7ae883ddf50cd6fdbe269681b5dbbdb32fe8e82269d9fe3",
+  "evaluation_evidence": "docs/release/v0.5/evidence/m3-retrieval-eval.json",
+  "evaluation_evidence_sha256": "404082096a8d580b864b7f66e98fefb82a392234f9ca5f094cfdbf3bf41cb56b",
+  "mappings": [
+    {
+      "blind_query_id": "Q001",
+      "original_query_id": "t39",
+      "split": "tune",
+      "domain": "tooling",
+      "formulation": "exact",
+      "candidate_count": 4,
+      "candidate_provenance": {
+        "grafana-dashboards": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "prometheus-configuration": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "prometheus-grafana": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "observability-monitoring-monitor-setup": [
+          "mode:bm25:top3"
+        ]
+      },
+      "ground_truth_relevant": {
+        "prometheus-grafana": 2,
+        "grafana-dashboards": 2,
+        "prometheus-configuration": 1
+      }
+    },
+    {
+      "blind_query_id": "Q002",
+      "original_query_id": "e21",
+      "split": "eval",
+      "domain": "negative",
+      "formulation": "no-relevant",
+      "candidate_count": 8,
+      "candidate_provenance": {
+        "google-calendar-automation": [
+          "mode:calibrated_w065:top3"
+        ],
+        "seo-forensic-incident-response": [
+          "mode:bm25:top3"
+        ],
+        "organic-growth-forecast-tool": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3"
+        ],
+        "seo-audit": [
+          "mode:bm25:top3"
+        ],
+        "notification-reminder-hub": [
+          "mode:neural_only:top3"
+        ],
+        "cron-doctor": [
+          "mode:neural_only:top3"
+        ],
+        "calendly-automation": [
+          "mode:neural_only:top3"
+        ],
+        "team-calendar": [
+          "mode:calibrated_w065:top3"
+        ]
+      },
+      "ground_truth_relevant": {}
+    },
+    {
+      "blind_query_id": "Q003",
+      "original_query_id": "t21",
+      "split": "tune",
+      "domain": "frontend",
+      "formulation": "exact",
+      "candidate_count": 5,
+      "candidate_provenance": {
+        "react-patterns": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "fp-ts-react": [
+          "mode:neural_only:top3"
+        ],
+        "react-best-practices": [
+          "provisional_relevant_pool"
+        ],
+        "coding-standards": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "cc-skill-coding-standards": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3"
+        ]
+      },
+      "ground_truth_relevant": {
+        "react-best-practices": 2,
+        "react-patterns": 2
+      }
+    },
+    {
+      "blind_query_id": "Q004",
+      "original_query_id": "t50",
+      "split": "tune",
+      "domain": "data",
+      "formulation": "exact",
+      "candidate_count": 4,
+      "candidate_provenance": {
+        "cc-skill-clickhouse-io": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "clickhouse-io": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "database": [
+          "mode:bm25:top3"
+        ],
+        "sql-pro": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ]
+      },
+      "ground_truth_relevant": {
+        "cc-skill-clickhouse-io": 2,
+        "clickhouse-io": 2
+      }
+    },
+    {
+      "blind_query_id": "Q005",
+      "original_query_id": "t17",
+      "split": "tune",
+      "domain": "containers",
+      "formulation": "exact",
+      "candidate_count": 5,
+      "candidate_provenance": {
+        "docker-expert": [
+          "provisional_relevant_pool"
+        ],
+        "docker-compose": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "cloudish": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3"
+        ],
+        "docker-management": [
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "container-hardening": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ]
+      },
+      "ground_truth_relevant": {
+        "docker-management": 2,
+        "docker-compose": 2,
+        "docker-expert": 1
+      }
+    },
+    {
+      "blind_query_id": "Q006",
+      "original_query_id": "e28",
+      "split": "eval",
+      "domain": "security",
+      "formulation": "exact",
+      "candidate_count": 6,
+      "candidate_provenance": {
+        "kubernetes-hardening": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "cloud-k8s": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3"
+        ],
+        "container-security-hardening": [
+          "mode:neural_only:top3"
+        ],
+        "docker-expert": [
+          "mode:bm25:top3"
+        ],
+        "container-hardening": [
+          "provisional_relevant_pool"
+        ],
+        "k8s-security-policies": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ]
+      },
+      "ground_truth_relevant": {
+        "container-hardening": 2,
+        "k8s-security-policies": 2
+      }
+    },
+    {
+      "blind_query_id": "Q007",
+      "original_query_id": "t49",
+      "split": "tune",
+      "domain": "data",
+      "formulation": "semantic",
+      "candidate_count": 6,
+      "candidate_provenance": {
+        "seaborn": [
+          "mode:neural_only:top3"
+        ],
+        "n8n-code-python": [
+          "mode:bm25:top3"
+        ],
+        "polars": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "uv-package-manager": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3"
+        ],
+        "python-pro": [
+          "mode:calibrated_w065:top3"
+        ],
+        "biopython": [
+          "mode:neural_only:top3"
+        ]
+      },
+      "ground_truth_relevant": {
+        "polars": 2
+      }
+    },
+    {
+      "blind_query_id": "Q008",
+      "original_query_id": "e16",
+      "split": "eval",
+      "domain": "testing",
+      "formulation": "exact",
+      "candidate_count": 6,
+      "candidate_provenance": {
+        "hunt-springboot": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3"
+        ],
+        "springboot-patterns": [
+          "mode:bm25:top3"
+        ],
+        "junit-5-skill": [
+          "mode:neural_only:top3"
+        ],
+        "springboot-tdd": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "tdd-workflow": [
+          "provisional_relevant_pool"
+        ],
+        "springboot-verification": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ]
+      },
+      "ground_truth_relevant": {
+        "springboot-tdd": 2,
+        "tdd-workflow": 1
+      }
+    },
+    {
+      "blind_query_id": "Q009",
+      "original_query_id": "t14",
+      "split": "tune",
+      "domain": "cloud",
+      "formulation": "exact",
+      "candidate_count": 6,
+      "candidate_provenance": {
+        "terraform-module-library": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "terraform-gcp": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "cloud-devops": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3"
+        ],
+        "terraform-infrastructure": [
+          "provisional_relevant_pool"
+        ],
+        "terraform-azure": [
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "cloud-architect": [
+          "mode:bm25:top3"
+        ]
+      },
+      "ground_truth_relevant": {
+        "terraform-azure": 2,
+        "terraform-gcp": 2,
+        "terraform-infrastructure": 1
+      }
+    },
+    {
+      "blind_query_id": "Q010",
+      "original_query_id": "e02",
+      "split": "eval",
+      "domain": "rust",
+      "formulation": "exact",
+      "candidate_count": 5,
+      "candidate_provenance": {
+        "azure-identity-rust": [
+          "provisional_relevant_pool"
+        ],
+        "azure-keyvault-certificates-rust": [
+          "mode:neural_only:top3"
+        ],
+        "azure-keyvault-secrets-rust": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "azure-keyvault-keys-rust": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "azure-keyvault-secrets-ts": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3"
+        ]
+      },
+      "ground_truth_relevant": {
+        "azure-keyvault-keys-rust": 2,
+        "azure-identity-rust": 1
+      }
+    },
+    {
+      "blind_query_id": "Q011",
+      "original_query_id": "t59",
+      "split": "tune",
+      "domain": "frontend",
+      "formulation": "underspecified",
+      "candidate_count": 6,
+      "candidate_provenance": {
+        "backlink-idea-generator": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "documentation-generation-doc-generate": [
+          "mode:neural_only:top3"
+        ],
+        "astro": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "site-comparison-report-generator": [
+          "mode:calibrated_w065:top3"
+        ],
+        "wiki-vitepress": [
+          "mode:bm25:top3"
+        ],
+        "dropthehassle-publish": [
+          "mode:bm25:top3"
+        ]
+      },
+      "ground_truth_relevant": {
+        "astro": 2
+      }
+    },
+    {
+      "blind_query_id": "Q012",
+      "original_query_id": "e11",
+      "split": "eval",
+      "domain": "frontend",
+      "formulation": "semantic",
+      "candidate_count": 8,
+      "candidate_provenance": {
+        "mobile-developer": [
+          "mode:bm25:top3"
+        ],
+        "vibe-code-cleanup": [
+          "mode:bm25:top3"
+        ],
+        "frontend-patterns": [
+          "mode:neural_only:top3"
+        ],
+        "nextjs-app-router-patterns": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "react-best-practices": [
+          "provisional_relevant_pool"
+        ],
+        "nextjs-best-practices": [
+          "provisional_relevant_pool"
+        ],
+        "frontend-developer": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "react-nextjs-development": [
+          "mode:calibrated_w065:top3",
+          "provisional_relevant_pool"
+        ]
+      },
+      "ground_truth_relevant": {
+        "react-nextjs-development": 2,
+        "nextjs-best-practices": 2,
+        "react-best-practices": 1
+      }
+    },
+    {
+      "blind_query_id": "Q013",
+      "original_query_id": "e25",
+      "split": "eval",
+      "domain": "web3",
+      "formulation": "semantic",
+      "candidate_count": 7,
+      "candidate_provenance": {
+        "hunt-brute-force": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3"
+        ],
+        "smart-contract-formal-verification": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "gdpr-compliance": [
+          "mode:neural_only:top3"
+        ],
+        "web3-audit": [
+          "mode:bm25:top3"
+        ],
+        "web3-rate-limiting-circuit-breaker": [
+          "provisional_relevant_pool"
+        ],
+        "soroban-contract-audit": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3"
+        ],
+        "api-rate-limit-handler": [
+          "mode:neural_only:top3"
+        ]
+      },
+      "ground_truth_relevant": {
+        "smart-contract-formal-verification": 2,
+        "web3-rate-limiting-circuit-breaker": 1
+      }
+    },
+    {
+      "blind_query_id": "Q014",
+      "original_query_id": "t23",
+      "split": "tune",
+      "domain": "frontend",
+      "formulation": "semantic",
+      "candidate_count": 5,
+      "candidate_provenance": {
+        "typescript-advanced-types": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "typescript-expert": [
+          "provisional_relevant_pool"
+        ],
+        "typescript": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "python-type-safety": [
+          "mode:bm25:top3"
+        ],
+        "typescript-pro": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ]
+      },
+      "ground_truth_relevant": {
+        "typescript-advanced-types": 2,
+        "typescript-pro": 2,
+        "typescript-expert": 1
+      }
+    },
+    {
+      "blind_query_id": "Q015",
+      "original_query_id": "t30",
+      "split": "tune",
+      "domain": "testing",
+      "formulation": "semantic",
+      "candidate_count": 8,
+      "candidate_provenance": {
+        "tdd-workflows-tdd-green": [
+          "mode:calibrated_w065:top3"
+        ],
+        "acceptance-orchestrator": [
+          "mode:bm25:top3"
+        ],
+        "tdd-orchestrator": [
+          "provisional_relevant_pool"
+        ],
+        "tdd-workflow": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "test-driven-development": [
+          "mode:neural_only:top3"
+        ],
+        "test-harness": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3"
+        ],
+        "development": [
+          "mode:bm25:top3"
+        ],
+        "tdd": [
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ]
+      },
+      "ground_truth_relevant": {
+        "tdd-workflow": 2,
+        "tdd": 2,
+        "tdd-orchestrator": 1
+      }
+    },
+    {
+      "blind_query_id": "Q016",
+      "original_query_id": "e36",
+      "split": "eval",
+      "domain": "negative",
+      "formulation": "no-relevant",
+      "candidate_count": 6,
+      "candidate_provenance": {
+        "aws-penetration-testing": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "soroban-liquidity-pool": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "varlock": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "10-andruia-skill-smith": [
+          "mode:bm25:top3"
+        ],
+        "00-andruia-consultant": [
+          "mode:bm25:top3"
+        ],
+        "007": [
+          "mode:bm25:top3"
+        ]
+      },
+      "ground_truth_relevant": {}
+    },
+    {
+      "blind_query_id": "Q017",
+      "original_query_id": "e19",
+      "split": "eval",
+      "domain": "tooling",
+      "formulation": "semantic",
+      "candidate_count": 5,
+      "candidate_provenance": {
+        "doc-coauthoring": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "devrel-content": [
+          "mode:neural_only:top3"
+        ],
+        "docs-architect": [
+          "mode:bm25:top3"
+        ],
+        "wiki-page-writer": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3"
+        ],
+        "documentation": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ]
+      },
+      "ground_truth_relevant": {
+        "doc-coauthoring": 2
+      }
+    },
+    {
+      "blind_query_id": "Q018",
+      "original_query_id": "t11",
+      "split": "tune",
+      "domain": "databases",
+      "formulation": "exact",
+      "candidate_count": 4,
+      "candidate_provenance": {
+        "neon-postgres": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "neon-functions": [
+          "mode:bm25:top3"
+        ],
+        "using-neon": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "neon-postgres-branches": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ]
+      },
+      "ground_truth_relevant": {
+        "neon-postgres": 2,
+        "neon-postgres-branches": 2
+      }
+    },
+    {
+      "blind_query_id": "Q019",
+      "original_query_id": "t16",
+      "split": "tune",
+      "domain": "cloud",
+      "formulation": "exact",
+      "candidate_count": 4,
+      "candidate_provenance": {
+        "cdk-patterns": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "cloud-architect": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3"
+        ],
+        "aws-cdk-development": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "cloud-devops": [
+          "mode:neural_only:top3"
+        ]
+      },
+      "ground_truth_relevant": {
+        "aws-cdk-development": 2
+      }
+    },
+    {
+      "blind_query_id": "Q020",
+      "original_query_id": "t04",
+      "split": "tune",
+      "domain": "rust",
+      "formulation": "underspecified",
+      "candidate_count": 7,
+      "candidate_provenance": {
+        "python-development": [
+          "mode:bm25:top3"
+        ],
+        "systems-programming-rust-project": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "rust-pro": [
+          "provisional_relevant_pool"
+        ],
+        "c4-container": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "python-project-structure": [
+          "mode:calibrated_w065:top3"
+        ],
+        "python-development-python-scaffold": [
+          "mode:bm25:top3"
+        ],
+        "helm-chart-scaffolding": [
+          "mode:neural_only:top3"
+        ]
+      },
+      "ground_truth_relevant": {
+        "systems-programming-rust-project": 2,
+        "rust-pro": 1
+      }
+    },
+    {
+      "blind_query_id": "Q021",
+      "original_query_id": "t37",
+      "split": "tune",
+      "domain": "tooling",
+      "formulation": "exact",
+      "candidate_count": 6,
+      "candidate_provenance": {
+        "github-actions-advanced": [
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "cicd-automation-workflow-automate": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3"
+        ],
+        "github-actions-debugger": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "devops-deploy": [
+          "mode:bm25:top3"
+        ],
+        "github-actions-templates": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3"
+        ],
+        "github-actions": [
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ]
+      },
+      "ground_truth_relevant": {
+        "github-actions": 2,
+        "github-actions-debugger": 2,
+        "github-actions-advanced": 1
+      }
+    },
+    {
+      "blind_query_id": "Q022",
+      "original_query_id": "e35",
+      "split": "eval",
+      "domain": "ai-ml",
+      "formulation": "exact",
+      "candidate_count": 5,
+      "candidate_provenance": {
+        "llm-prompt-optimizer": [
+          "mode:neural_only:top3"
+        ],
+        "aws-cost-optimizer": [
+          "mode:bm25:top3"
+        ],
+        "llm-caching": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3"
+        ],
+        "prompt-caching": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "llm-cost-optimization": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ]
+      },
+      "ground_truth_relevant": {
+        "prompt-caching": 2,
+        "llm-cost-optimization": 2
+      }
+    },
+    {
+      "blind_query_id": "Q023",
+      "original_query_id": "t02",
+      "split": "tune",
+      "domain": "rust",
+      "formulation": "semantic",
+      "candidate_count": 6,
+      "candidate_provenance": {
+        "conversation-memory": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3"
+        ],
+        "rust-pro": [
+          "provisional_relevant_pool"
+        ],
+        "memory-safety-patterns": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "systems-programming-rust-project": [
+          "provisional_relevant_pool"
+        ],
+        "jev-memory": [
+          "mode:neural_only:top3"
+        ],
+        "c-pro": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ]
+      },
+      "ground_truth_relevant": {
+        "rust-pro": 2,
+        "systems-programming-rust-project": 2
+      }
+    },
+    {
+      "blind_query_id": "Q024",
+      "original_query_id": "e26",
+      "split": "eval",
+      "domain": "data",
+      "formulation": "semantic",
+      "candidate_count": 7,
+      "candidate_provenance": {
+        "vector-index-tuning": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "provisional_relevant_pool"
+        ],
+        "hybrid-search-implementation": [
+          "provisional_relevant_pool"
+        ],
+        "azure-search-documents-py": [
+          "mode:bm25:top3"
+        ],
+        "vector-database-ops": [
+          "mode:neural_only:top3"
+        ],
+        "similarity-search-patterns": [
+          "mode:neural_only:top3"
+        ],
+        "azure-search-documents-ts": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3"
+        ],
+        "database-optimizer": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ]
+      },
+      "ground_truth_relevant": {
+        "hybrid-search-implementation": 2,
+        "vector-index-tuning": 2
+      }
+    },
+    {
+      "blind_query_id": "Q025",
+      "original_query_id": "t53",
+      "split": "tune",
+      "domain": "security",
+      "formulation": "exact",
+      "candidate_count": 7,
+      "candidate_provenance": {
+        "sql-injection-testing": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "django-security": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3"
+        ],
+        "hunt-sqli": [
+          "provisional_relevant_pool"
+        ],
+        "xss-html-injection": [
+          "mode:neural_only:top3"
+        ],
+        "sqlmap-database-pentesting": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "hunt-ssrf": [
+          "provisional_relevant_pool"
+        ],
+        "ui-from-screenshot": [
+          "mode:bm25:top3"
+        ]
+      },
+      "ground_truth_relevant": {
+        "hunt-ssrf": 2,
+        "hunt-sqli": 2
+      }
+    },
+    {
+      "blind_query_id": "Q026",
+      "original_query_id": "e12",
+      "split": "eval",
+      "domain": "frontend",
+      "formulation": "exact",
+      "candidate_count": 6,
+      "candidate_provenance": {
+        "fp-ts-pragmatic": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "react-flow-node-ts": [
+          "mode:neural_only:top3"
+        ],
+        "fp-ts-react": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "provisional_relevant_pool"
+        ],
+        "fp-react": [
+          "provisional_relevant_pool"
+        ],
+        "fp-refactor": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "fp-backend": [
+          "mode:bm25:top3"
+        ]
+      },
+      "ground_truth_relevant": {
+        "fp-react": 2,
+        "fp-ts-react": 2
+      }
+    },
+    {
+      "blind_query_id": "Q027",
+      "original_query_id": "e13",
+      "split": "eval",
+      "domain": "security",
+      "formulation": "semantic",
+      "candidate_count": 5,
+      "candidate_provenance": {
+        "hunt-fintech-graphql": [
+          "provisional_relevant_pool"
+        ],
+        "api-security": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3"
+        ],
+        "api-security-testing": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "hunt-graphql": [
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "api-fuzzing-bug-bounty": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ]
+      },
+      "ground_truth_relevant": {
+        "hunt-graphql": 2,
+        "hunt-fintech-graphql": 1
+      }
+    },
+    {
+      "blind_query_id": "Q028",
+      "original_query_id": "t51",
+      "split": "tune",
+      "domain": "observability",
+      "formulation": "exact",
+      "candidate_count": 3,
+      "candidate_provenance": {
+        "loki-logging": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "datadog": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "observability-monitoring-monitor-setup": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ]
+      },
+      "ground_truth_relevant": {
+        "loki-logging": 2,
+        "datadog": 2
+      }
+    },
+    {
+      "blind_query_id": "Q029",
+      "original_query_id": "t44",
+      "split": "tune",
+      "domain": "mobile",
+      "formulation": "semantic",
+      "candidate_count": 4,
+      "candidate_provenance": {
+        "android-dev": [
+          "mode:neural_only:top3"
+        ],
+        "flutter-expert": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "mobile-developer": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "dart": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "provisional_relevant_pool"
+        ]
+      },
+      "ground_truth_relevant": {
+        "flutter-expert": 2,
+        "dart": 1
+      }
+    },
+    {
+      "blind_query_id": "Q030",
+      "original_query_id": "t54",
+      "split": "tune",
+      "domain": "security",
+      "formulation": "exact",
+      "candidate_count": 6,
+      "candidate_provenance": {
+        "hunt-csrf": [
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "django-security": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "api-fuzzing-bug-bounty": [
+          "mode:bm25:top3"
+        ],
+        "hunt-idor": [
+          "provisional_relevant_pool"
+        ],
+        "api-security": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3"
+        ],
+        "idor-testing": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ]
+      },
+      "ground_truth_relevant": {
+        "hunt-idor": 2,
+        "hunt-csrf": 2
+      }
+    },
+    {
+      "blind_query_id": "Q031",
+      "original_query_id": "t24",
+      "split": "tune",
+      "domain": "frontend",
+      "formulation": "exact",
+      "candidate_count": 5,
+      "candidate_provenance": {
+        "nextjs-supabase-auth": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "firebase": [
+          "mode:neural_only:top3"
+        ],
+        "supabase-edge-function-caller-auth": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "supabase-production": [
+          "mode:bm25:top3"
+        ],
+        "supabase": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3"
+        ]
+      },
+      "ground_truth_relevant": {
+        "nextjs-supabase-auth": 2
+      }
+    },
+    {
+      "blind_query_id": "Q032",
+      "original_query_id": "t25",
+      "split": "tune",
+      "domain": "security",
+      "formulation": "exact",
+      "candidate_count": 4,
+      "candidate_provenance": {
+        "api-security": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "hunt-oauth": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "hunt-jwt-crypto": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "api-fuzzing-bug-bounty": [
+          "mode:bm25:top3"
+        ]
+      },
+      "ground_truth_relevant": {
+        "hunt-oauth": 2,
+        "hunt-jwt-crypto": 2
+      }
+    },
+    {
+      "blind_query_id": "Q033",
+      "original_query_id": "t29",
+      "split": "tune",
+      "domain": "testing",
+      "formulation": "exact",
+      "candidate_count": 7,
+      "candidate_provenance": {
+        "e2e-testing": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "e2e-testing-patterns": [
+          "provisional_relevant_pool"
+        ],
+        "electron-drive-skill": [
+          "mode:bm25:top3"
+        ],
+        "azure-microsoft-playwright-testing-ts": [
+          "mode:neural_only:top3"
+        ],
+        "skeleton-first": [
+          "mode:bm25:top3"
+        ],
+        "go-playwright": [
+          "mode:calibrated_w065:top3"
+        ],
+        "playwright-skill": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ]
+      },
+      "ground_truth_relevant": {
+        "playwright-skill": 2,
+        "e2e-testing-patterns": 2
+      }
+    },
+    {
+      "blind_query_id": "Q034",
+      "original_query_id": "t26",
+      "split": "tune",
+      "domain": "security",
+      "formulation": "exact",
+      "candidate_count": 4,
+      "candidate_provenance": {
+        "xss-html-injection": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "hunt-xss": [
+          "provisional_relevant_pool"
+        ],
+        "frontend-mobile-security-xss-scan": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "hunt-html-injection": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ]
+      },
+      "ground_truth_relevant": {
+        "hunt-xss": 2,
+        "xss-html-injection": 2,
+        "frontend-mobile-security-xss-scan": 1
+      }
+    },
+    {
+      "blind_query_id": "Q035",
+      "original_query_id": "t46",
+      "split": "tune",
+      "domain": "web3",
+      "formulation": "exact",
+      "candidate_count": 5,
+      "candidate_provenance": {
+        "security-audit": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "solidity-security": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "web3-audit": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "web3-testing": [
+          "provisional_relevant_pool"
+        ],
+        "soroban-contract-audit": [
+          "mode:bm25:top3"
+        ]
+      },
+      "ground_truth_relevant": {
+        "web3-audit": 2,
+        "solidity-security": 2,
+        "web3-testing": 1
+      }
+    },
+    {
+      "blind_query_id": "Q036",
+      "original_query_id": "t57",
+      "split": "tune",
+      "domain": "databases",
+      "formulation": "exact",
+      "candidate_count": 4,
+      "candidate_provenance": {
+        "drizzle-migration-conflict": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "provisional_relevant_pool"
+        ],
+        "database-migration": [
+          "mode:neural_only:top3"
+        ],
+        "drizzle-orm-expert": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "prisma-expert": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ]
+      },
+      "ground_truth_relevant": {
+        "drizzle-migration-conflict": 2,
+        "drizzle-orm-expert": 2,
+        "prisma-expert": 1
+      }
+    },
+    {
+      "blind_query_id": "Q037",
+      "original_query_id": "t07",
+      "split": "tune",
+      "domain": "python",
+      "formulation": "exact",
+      "candidate_count": 5,
+      "candidate_provenance": {
+        "python-fastapi-development": [
+          "mode:bm25:top3"
+        ],
+        "python-patterns": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "python-background-jobs": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "python": [
+          "provisional_relevant_pool"
+        ],
+        "async-python-patterns": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ]
+      },
+      "ground_truth_relevant": {
+        "async-python-patterns": 2,
+        "python": 1
+      }
+    },
+    {
+      "blind_query_id": "Q038",
+      "original_query_id": "t28",
+      "split": "tune",
+      "domain": "security",
+      "formulation": "underspecified",
+      "candidate_count": 10,
+      "candidate_provenance": {
+        "security-auditor": [
+          "provisional_relevant_pool"
+        ],
+        "007": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "security-audit-static": [
+          "provisional_relevant_pool"
+        ],
+        "cc-skill-security-review": [
+          "mode:calibrated_w065:top3"
+        ],
+        "ai-engineering-toolkit": [
+          "mode:bm25:top3"
+        ],
+        "web3-audit": [
+          "mode:neural_only:top3"
+        ],
+        "five-axis-code-review": [
+          "mode:bm25:top3"
+        ],
+        "find-bugs": [
+          "mode:bm25:top3"
+        ],
+        "code-review-checklist": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "security-audit": [
+          "provisional_relevant_pool"
+        ]
+      },
+      "ground_truth_relevant": {
+        "security-audit": 2,
+        "security-auditor": 2,
+        "security-audit-static": 1
+      }
+    },
+    {
+      "blind_query_id": "Q039",
+      "original_query_id": "e23",
+      "split": "eval",
+      "domain": "mobile",
+      "formulation": "semantic",
+      "candidate_count": 4,
+      "candidate_provenance": {
+        "swiftui-liquid-glass": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "mobile-ios-design": [
+          "mode:bm25:top3"
+        ],
+        "swiftui-performance-audit": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "swiftui-expert-skill": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ]
+      },
+      "ground_truth_relevant": {
+        "swiftui-performance-audit": 2,
+        "swiftui-liquid-glass": 1
+      }
+    },
+    {
+      "blind_query_id": "Q040",
+      "original_query_id": "t06",
+      "split": "tune",
+      "domain": "python",
+      "formulation": "semantic",
+      "candidate_count": 5,
+      "candidate_provenance": {
+        "backtesting-frameworks": [
+          "mode:bm25:top3"
+        ],
+        "python-anti-patterns": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "python-error-handling": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "cdk-patterns": [
+          "mode:bm25:top3"
+        ],
+        "python": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ]
+      },
+      "ground_truth_relevant": {
+        "python-anti-patterns": 2,
+        "python": 1
+      }
+    },
+    {
+      "blind_query_id": "Q041",
+      "original_query_id": "t36",
+      "split": "tune",
+      "domain": "ai-ml",
+      "formulation": "exact",
+      "candidate_count": 7,
+      "candidate_provenance": {
+        "rag-engineer": [
+          "provisional_relevant_pool"
+        ],
+        "hunt-rag-vector": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "evaluation": [
+          "mode:bm25:top3"
+        ],
+        "ai-engineering-toolkit": [
+          "mode:bm25:top3"
+        ],
+        "azure-mgmt-arizeaiobservabilityeval-dotnet": [
+          "mode:bm25:top3"
+        ],
+        "rag-infrastructure": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "rag-observability-evals": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ]
+      },
+      "ground_truth_relevant": {
+        "rag-observability-evals": 2,
+        "rag-engineer": 1
+      }
+    },
+    {
+      "blind_query_id": "Q042",
+      "original_query_id": "e30",
+      "split": "eval",
+      "domain": "api",
+      "formulation": "exact",
+      "candidate_count": 5,
+      "candidate_provenance": {
+        "python-type-safety": [
+          "mode:calibrated_w065:top3"
+        ],
+        "trpc-fullstack": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "zod-validation-expert": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "senior-fullstack": [
+          "mode:neural_only:top3"
+        ],
+        "vibe-code-cleanup": [
+          "mode:bm25:top3"
+        ]
+      },
+      "ground_truth_relevant": {
+        "trpc-fullstack": 2,
+        "zod-validation-expert": 2
+      }
+    },
+    {
+      "blind_query_id": "Q043",
+      "original_query_id": "t31",
+      "split": "tune",
+      "domain": "testing",
+      "formulation": "exact",
+      "candidate_count": 3,
+      "candidate_provenance": {
+        "code-showcase-testing-patterns": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "vitest-skill": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "jest-skill": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ]
+      },
+      "ground_truth_relevant": {
+        "jest-skill": 2,
+        "vitest-skill": 2
+      }
+    },
+    {
+      "blind_query_id": "Q044",
+      "original_query_id": "t56",
+      "split": "tune",
+      "domain": "api",
+      "formulation": "semantic",
+      "candidate_count": 4,
+      "candidate_provenance": {
+        "api-documentation": [
+          "mode:neural_only:top3"
+        ],
+        "openapi-spec-generator": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "api-documentation-generator": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3"
+        ],
+        "openapi-spec-generation": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ]
+      },
+      "ground_truth_relevant": {
+        "openapi-spec-generator": 2,
+        "openapi-spec-generation": 2
+      }
+    },
+    {
+      "blind_query_id": "Q045",
+      "original_query_id": "t05",
+      "split": "tune",
+      "domain": "python",
+      "formulation": "exact",
+      "candidate_count": 4,
+      "candidate_provenance": {
+        "fastapi-templates": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "fastapi-pro": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "python-fastapi-development": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "development": [
+          "mode:bm25:top3"
+        ]
+      },
+      "ground_truth_relevant": {
+        "fastapi-pro": 2,
+        "python-fastapi-development": 2,
+        "fastapi-templates": 1
+      }
+    },
+    {
+      "blind_query_id": "Q046",
+      "original_query_id": "e01",
+      "split": "eval",
+      "domain": "rust",
+      "formulation": "semantic",
+      "candidate_count": 5,
+      "candidate_provenance": {
+        "go-rust-reverse": [
+          "mode:bm25:top3"
+        ],
+        "rust": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "azure-storage-queue-rust": [
+          "mode:bm25:top3"
+        ],
+        "rust-pro": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "rust-async-patterns": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ]
+      },
+      "ground_truth_relevant": {
+        "rust-async-patterns": 2,
+        "rust-pro": 2
+      }
+    },
+    {
+      "blind_query_id": "Q047",
+      "original_query_id": "t34",
+      "split": "tune",
+      "domain": "ai-ml",
+      "formulation": "semantic",
+      "candidate_count": 9,
+      "candidate_provenance": {
+        "lora-qlora-recipes": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "unsloth-finetuning": [
+          "provisional_relevant_pool"
+        ],
+        "finetuning-method-selection": [
+          "provisional_relevant_pool"
+        ],
+        "llm-fine-tuning": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "ollama-stack": [
+          "mode:bm25:top3"
+        ],
+        "vision-sft": [
+          "mode:calibrated_w065:top3"
+        ],
+        "open-source-marketing": [
+          "mode:bm25:top3"
+        ],
+        "finetune-llm": [
+          "provisional_relevant_pool"
+        ],
+        "faber-language": [
+          "mode:neural_only:top3"
+        ]
+      },
+      "ground_truth_relevant": {
+        "finetune-llm": 2,
+        "finetuning-method-selection": 2,
+        "unsloth-finetuning": 1
+      }
+    },
+    {
+      "blind_query_id": "Q048",
+      "original_query_id": "t58",
+      "split": "tune",
+      "domain": "frontend",
+      "formulation": "exact",
+      "candidate_count": 6,
+      "candidate_provenance": {
+        "angular-ui-patterns": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "angular-state-management": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "cc-skill-frontend-patterns": [
+          "mode:bm25:top3"
+        ],
+        "angular-best-practices": [
+          "provisional_relevant_pool"
+        ],
+        "react-ui-patterns": [
+          "mode:neural_only:top3"
+        ],
+        "frontend-patterns": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3"
+        ]
+      },
+      "ground_truth_relevant": {
+        "angular-ui-patterns": 2,
+        "angular-state-management": 2,
+        "angular-best-practices": 1
+      }
+    },
+    {
+      "blind_query_id": "Q049",
+      "original_query_id": "e06",
+      "split": "eval",
+      "domain": "databases",
+      "formulation": "exact",
+      "candidate_count": 6,
+      "candidate_provenance": {
+        "postgresql": [
+          "mode:bm25:top3",
+          "provisional_relevant_pool"
+        ],
+        "007": [
+          "mode:bm25:top3"
+        ],
+        "security-scanning-security-hardening": [
+          "mode:bm25:top3"
+        ],
+        "database-security": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "postgresql-devsec": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "postgres-readonly-queries": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ]
+      },
+      "ground_truth_relevant": {
+        "postgresql-devsec": 2,
+        "postgresql": 1
+      }
+    },
+    {
+      "blind_query_id": "Q050",
+      "original_query_id": "t45",
+      "split": "tune",
+      "domain": "mobile",
+      "formulation": "exact",
+      "candidate_count": 6,
+      "candidate_provenance": {
+        "issues": [
+          "mode:bm25:top3"
+        ],
+        "write-swift": [
+          "mode:neural_only:top3"
+        ],
+        "update-swiftui-apis": [
+          "mode:bm25:top3"
+        ],
+        "swift-concurrency-expert": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "swiftui-expert-skill": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3"
+        ],
+        "swiftui-view-refactor": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ]
+      },
+      "ground_truth_relevant": {
+        "swiftui-view-refactor": 2,
+        "swift-concurrency-expert": 2
+      }
+    },
+    {
+      "blind_query_id": "Q051",
+      "original_query_id": "t19",
+      "split": "tune",
+      "domain": "containers",
+      "formulation": "semantic",
+      "candidate_count": 6,
+      "candidate_provenance": {
+        "security-scanning-security-hardening": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3"
+        ],
+        "kubernetes-architect": [
+          "provisional_relevant_pool"
+        ],
+        "cloud-k8s": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "007": [
+          "mode:bm25:top3"
+        ],
+        "k8s-security-policies": [
+          "mode:neural_only:top3"
+        ],
+        "kubernetes-hardening": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ]
+      },
+      "ground_truth_relevant": {
+        "kubernetes-hardening": 2,
+        "kubernetes-architect": 2
+      }
+    },
+    {
+      "blind_query_id": "Q052",
+      "original_query_id": "t13",
+      "split": "tune",
+      "domain": "cloud",
+      "formulation": "exact",
+      "candidate_count": 5,
+      "candidate_provenance": {
+        "terraform-aws": [
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "terraform-aws-modules": [
+          "mode:calibrated_w065:top3",
+          "provisional_relevant_pool"
+        ],
+        "terraform-infrastructure": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "cloud-devops": [
+          "mode:bm25:top3"
+        ],
+        "terraform-skill": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ]
+      },
+      "ground_truth_relevant": {
+        "terraform-skill": 2,
+        "terraform-aws": 2,
+        "terraform-aws-modules": 1
+      }
+    },
+    {
+      "blind_query_id": "Q053",
+      "original_query_id": "e31",
+      "split": "eval",
+      "domain": "databases",
+      "formulation": "semantic",
+      "candidate_count": 6,
+      "candidate_provenance": {
+        "nitrosend-shopify-email-marketing": [
+          "mode:bm25:top3"
+        ],
+        "mongodb": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "supabase": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "provisional_relevant_pool"
+        ],
+        "supabase-automation": [
+          "mode:neural_only:top3"
+        ],
+        "nosql-expert": [
+          "mode:calibrated_w065:top3"
+        ],
+        "supabase-postgres-best-practices": [
+          "mode:neural_only:top3"
+        ]
+      },
+      "ground_truth_relevant": {
+        "mongodb": 2,
+        "supabase": 2
+      }
+    },
+    {
+      "blind_query_id": "Q054",
+      "original_query_id": "e07",
+      "split": "eval",
+      "domain": "cloud",
+      "formulation": "semantic",
+      "candidate_count": 7,
+      "candidate_provenance": {
+        "terraform-module-library": [
+          "provisional_relevant_pool"
+        ],
+        "terraform-infrastructure": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3"
+        ],
+        "aws-cost-cleanup": [
+          "mode:neural_only:top3"
+        ],
+        "terraform-aws": [
+          "provisional_relevant_pool"
+        ],
+        "cloud-penetration-testing": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3"
+        ],
+        "aws-agentic-ai": [
+          "mode:neural_only:top3"
+        ],
+        "terraform-aws-modules": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ]
+      },
+      "ground_truth_relevant": {
+        "terraform-aws-modules": 2,
+        "terraform-aws": 2,
+        "terraform-module-library": 1
+      }
+    },
+    {
+      "blind_query_id": "Q055",
+      "original_query_id": "e14",
+      "split": "eval",
+      "domain": "security",
+      "formulation": "exact",
+      "candidate_count": 6,
+      "candidate_provenance": {
+        "security-audit": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3"
+        ],
+        "security-scanning-security-sast": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3"
+        ],
+        "nextjs-seo-indexing": [
+          "mode:neural_only:top3"
+        ],
+        "top-web-vulnerabilities": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3"
+        ],
+        "hunt-nodejs": [
+          "mode:neural_only:top3"
+        ],
+        "hunt-nextjs": [
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ]
+      },
+      "ground_truth_relevant": {
+        "hunt-nextjs": 2
+      }
+    },
+    {
+      "blind_query_id": "Q056",
+      "original_query_id": "e15",
+      "split": "eval",
+      "domain": "testing",
+      "formulation": "semantic",
+      "candidate_count": 7,
+      "candidate_provenance": {
+        "go-rod-master": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "playwright-java": [
+          "provisional_relevant_pool"
+        ],
+        "browser-automation": [
+          "mode:neural_only:top3"
+        ],
+        "selenium-skill": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "testing-qa": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3"
+        ],
+        "e2e-testing": [
+          "mode:bm25:top3"
+        ],
+        "go-playwright": [
+          "provisional_relevant_pool"
+        ]
+      },
+      "ground_truth_relevant": {
+        "go-playwright": 2,
+        "playwright-java": 2
+      }
+    },
+    {
+      "blind_query_id": "Q057",
+      "original_query_id": "t33",
+      "split": "tune",
+      "domain": "ai-ml",
+      "formulation": "exact",
+      "candidate_count": 6,
+      "candidate_provenance": {
+        "prompt-caching": [
+          "mode:bm25:top3"
+        ],
+        "rag-implementation": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "rag-observability-evals": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3"
+        ],
+        "hunt-rag-vector": [
+          "mode:neural_only:top3"
+        ],
+        "rag-infrastructure": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "rag-engineer": [
+          "provisional_relevant_pool"
+        ]
+      },
+      "ground_truth_relevant": {
+        "rag-engineer": 2,
+        "rag-implementation": 2,
+        "rag-infrastructure": 1
+      }
+    },
+    {
+      "blind_query_id": "Q058",
+      "original_query_id": "t47",
+      "split": "tune",
+      "domain": "web3",
+      "formulation": "semantic",
+      "candidate_count": 5,
+      "candidate_provenance": {
+        "monte-carlo-push-ingestion": [
+          "mode:bm25:top3"
+        ],
+        "defi-protocol-templates": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "nft-standards": [
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "soroban-token-minter": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3"
+        ],
+        "documentation-templates": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ]
+      },
+      "ground_truth_relevant": {
+        "nft-standards": 2,
+        "defi-protocol-templates": 2
+      }
+    },
+    {
+      "blind_query_id": "Q059",
+      "original_query_id": "t38",
+      "split": "tune",
+      "domain": "tooling",
+      "formulation": "semantic",
+      "candidate_count": 7,
+      "candidate_provenance": {
+        "git-pr-workflows-pr-enhance": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "babysit-pr": [
+          "mode:bm25:top3"
+        ],
+        "commit": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3"
+        ],
+        "gh-review-requests": [
+          "mode:neural_only:top3"
+        ],
+        "git-commit-message": [
+          "provisional_relevant_pool"
+        ],
+        "git-hooks-automation": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "git-pr-review": [
+          "provisional_relevant_pool"
+        ]
+      },
+      "ground_truth_relevant": {
+        "git-pr-review": 2,
+        "git-commit-message": 2,
+        "git-hooks-automation": 1
+      }
+    },
+    {
+      "blind_query_id": "Q060",
+      "original_query_id": "t12",
+      "split": "tune",
+      "domain": "databases",
+      "formulation": "exact",
+      "candidate_count": 4,
+      "candidate_provenance": {
+        "redis-cli": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "provisional_relevant_pool"
+        ],
+        "redis": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "upstash-redis": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "upstash-ratelimit": [
+          "mode:neural_only:top3"
+        ]
+      },
+      "ground_truth_relevant": {
+        "redis": 2,
+        "redis-cli": 2,
+        "upstash-redis": 1
+      }
+    },
+    {
+      "blind_query_id": "Q061",
+      "original_query_id": "t15",
+      "split": "tune",
+      "domain": "cloud",
+      "formulation": "semantic",
+      "candidate_count": 6,
+      "candidate_provenance": {
+        "aws-cost-optimization": [
+          "mode:bm25:top3"
+        ],
+        "aws-cost-cleanup": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "aws-cost-operations": [
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "aws-cloudtrail": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "database-cloud-optimization-cost-optimize": [
+          "mode:bm25:top3"
+        ],
+        "cost-optimization": [
+          "mode:calibrated_w065:top3"
+        ]
+      },
+      "ground_truth_relevant": {
+        "aws-cost-cleanup": 2,
+        "aws-cost-operations": 2,
+        "aws-cloudtrail": 1
+      }
+    },
+    {
+      "blind_query_id": "Q062",
+      "original_query_id": "e32",
+      "split": "eval",
+      "domain": "frontend",
+      "formulation": "semantic",
+      "candidate_count": 6,
+      "candidate_provenance": {
+        "ui-design": [
+          "mode:bm25:top3"
+        ],
+        "accessibility-compliance": [
+          "provisional_relevant_pool"
+        ],
+        "tailwind-patterns": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "frontend-ui-dark-ts": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "react-nextjs-development": [
+          "mode:bm25:top3"
+        ],
+        "tailwind-design-system": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ]
+      },
+      "ground_truth_relevant": {
+        "tailwind-design-system": 2,
+        "accessibility-compliance": 1
+      }
+    },
+    {
+      "blind_query_id": "Q063",
+      "original_query_id": "e05",
+      "split": "eval",
+      "domain": "databases",
+      "formulation": "semantic",
+      "candidate_count": 5,
+      "candidate_provenance": {
+        "postgresql": [
+          "mode:neural_only:top3"
+        ],
+        "odoo-performance-tuner": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3"
+        ],
+        "postgresql-optimization": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "supabase-postgres-best-practices": [
+          "mode:bm25:top3"
+        ],
+        "postgres-best-practices": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ]
+      },
+      "ground_truth_relevant": {
+        "postgres-best-practices": 2,
+        "postgresql-optimization": 2
+      }
+    },
+    {
+      "blind_query_id": "Q064",
+      "original_query_id": "e27",
+      "split": "eval",
+      "domain": "observability",
+      "formulation": "semantic",
+      "candidate_count": 5,
+      "candidate_provenance": {
+        "observability-engineer": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "slo-implementation": [
+          "provisional_relevant_pool"
+        ],
+        "error-debugging-error-trace": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "error-diagnostics-error-trace": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3"
+        ],
+        "observability-monitoring-slo-implement": [
+          "mode:bm25:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ]
+      },
+      "ground_truth_relevant": {
+        "observability-monitoring-slo-implement": 2,
+        "slo-implementation": 2
+      }
+    },
+    {
+      "blind_query_id": "Q065",
+      "original_query_id": "e20",
+      "split": "eval",
+      "domain": "tooling",
+      "formulation": "exact",
+      "candidate_count": 6,
+      "candidate_provenance": {
+        "git-workflow": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "planetscale": [
+          "mode:bm25:top3"
+        ],
+        "resolving-merge-conflicts": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3"
+        ],
+        "git-advanced-workflows": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "smart-git-automation": [
+          "mode:neural_only:top3"
+        ],
+        "git-pr-workflows-git-workflow": [
+          "provisional_relevant_pool"
+        ]
+      },
+      "ground_truth_relevant": {
+        "git-advanced-workflows": 2,
+        "git-pr-workflows-git-workflow": 1
+      }
+    },
+    {
+      "blind_query_id": "Q066",
+      "original_query_id": "t01",
+      "split": "tune",
+      "domain": "rust",
+      "formulation": "exact",
+      "candidate_count": 4,
+      "candidate_provenance": {
+        "rust-pro": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "rust": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3"
+        ],
+        "rust-async-patterns": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "write-swift": [
+          "mode:neural_only:top3"
+        ]
+      },
+      "ground_truth_relevant": {
+        "rust-async-patterns": 2,
+        "rust-pro": 2
+      }
+    },
+    {
+      "blind_query_id": "Q067",
+      "original_query_id": "e04",
+      "split": "eval",
+      "domain": "python",
+      "formulation": "underspecified",
+      "candidate_count": 8,
+      "candidate_provenance": {
+        "terraform-skill": [
+          "mode:bm25:top3"
+        ],
+        "python-anti-patterns": [
+          "provisional_relevant_pool"
+        ],
+        "python": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "python-design-patterns": [
+          "mode:neural_only:top3"
+        ],
+        "snowflake-development": [
+          "mode:bm25:top3"
+        ],
+        "remotion-best-practices": [
+          "mode:bm25:top3"
+        ],
+        "python-performance-optimization": [
+          "mode:calibrated_w065:top3"
+        ],
+        "python-pro": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ]
+      },
+      "ground_truth_relevant": {
+        "python": 2,
+        "python-anti-patterns": 1
+      }
+    },
+    {
+      "blind_query_id": "Q068",
+      "original_query_id": "e29",
+      "split": "eval",
+      "domain": "security",
+      "formulation": "semantic",
+      "candidate_count": 6,
+      "candidate_provenance": {
+        "sbom-supply-chain": [
+          "provisional_relevant_pool"
+        ],
+        "dependency-scanning": [
+          "provisional_relevant_pool"
+        ],
+        "codebase-cleanup-deps-audit": [
+          "mode:bm25:top3"
+        ],
+        "supply-chain-attack-response": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "security-scanning-security-dependencies": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "supply-chain-security": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ]
+      },
+      "ground_truth_relevant": {
+        "sbom-supply-chain": 2,
+        "dependency-scanning": 2
+      }
+    },
+    {
+      "blind_query_id": "Q069",
+      "original_query_id": "t18",
+      "split": "tune",
+      "domain": "containers",
+      "formulation": "exact",
+      "candidate_count": 4,
+      "candidate_provenance": {
+        "helm-chart-scaffolding": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "helm-charts": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "kubernetes-deployment": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "kubernetes-ops": [
+          "provisional_relevant_pool"
+        ]
+      },
+      "ground_truth_relevant": {
+        "kubernetes-ops": 2,
+        "helm-charts": 2,
+        "kubernetes-deployment": 1
+      }
+    },
+    {
+      "blind_query_id": "Q070",
+      "original_query_id": "e34",
+      "split": "eval",
+      "domain": "tooling",
+      "formulation": "semantic",
+      "candidate_count": 4,
+      "candidate_provenance": {
+        "drizzle-migration-conflict": [
+          "mode:bm25:top3"
+        ],
+        "git-workflow-and-versioning": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "resolving-merge-conflicts": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "semantic-versioning": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ]
+      },
+      "ground_truth_relevant": {
+        "semantic-versioning": 2,
+        "resolving-merge-conflicts": 2
+      }
+    },
+    {
+      "blind_query_id": "Q071",
+      "original_query_id": "t10",
+      "split": "tune",
+      "domain": "databases",
+      "formulation": "semantic",
+      "candidate_count": 6,
+      "candidate_provenance": {
+        "postgresql-table-design": [
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "azure-data-tables-java": [
+          "mode:bm25:top3"
+        ],
+        "database-architect": [
+          "mode:calibrated_w065:top3"
+        ],
+        "postgresql-cli": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "postgresql": [
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "drizzle-orm-expert": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3"
+        ]
+      },
+      "ground_truth_relevant": {
+        "postgresql-table-design": 2,
+        "postgresql-cli": 2,
+        "postgresql": 1
+      }
+    },
+    {
+      "blind_query_id": "Q072",
+      "original_query_id": "t22",
+      "split": "tune",
+      "domain": "frontend",
+      "formulation": "exact",
+      "candidate_count": 5,
+      "candidate_provenance": {
+        "nextjs-app-router-patterns": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "nextjs-supabase-auth": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3"
+        ],
+        "nextjs-seo-indexing": [
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "pagespeed-enhancer": [
+          "mode:bm25:top3"
+        ],
+        "nextjs-best-practices": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ]
+      },
+      "ground_truth_relevant": {
+        "nextjs-app-router-patterns": 2,
+        "nextjs-best-practices": 2,
+        "nextjs-seo-indexing": 1
+      }
+    },
+    {
+      "blind_query_id": "Q073",
+      "original_query_id": "t52",
+      "split": "tune",
+      "domain": "observability",
+      "formulation": "semantic",
+      "candidate_count": 5,
+      "candidate_provenance": {
+        "python-observability": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "azure-monitor-opentelemetry-ts": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "azure-monitor-opentelemetry-py": [
+          "provisional_relevant_pool"
+        ],
+        "opentelemetry": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "provisional_relevant_pool"
+        ],
+        "distributed-debugging-debug-trace": [
+          "mode:neural_only:top3"
+        ]
+      },
+      "ground_truth_relevant": {
+        "opentelemetry": 2,
+        "azure-monitor-opentelemetry-py": 1
+      }
+    },
+    {
+      "blind_query_id": "Q074",
+      "original_query_id": "t27",
+      "split": "tune",
+      "domain": "security",
+      "formulation": "semantic",
+      "candidate_count": 5,
+      "candidate_provenance": {
+        "sast-configuration": [
+          "mode:calibrated_w065:top3",
+          "provisional_relevant_pool"
+        ],
+        "sast-scanning": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "dast-scanning": [
+          "mode:bm25:top3",
+          "provisional_relevant_pool"
+        ],
+        "security-scanning-security-sast": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "security-audit": [
+          "mode:neural_only:top3"
+        ]
+      },
+      "ground_truth_relevant": {
+        "sast-scanning": 2,
+        "dast-scanning": 2,
+        "sast-configuration": 1
+      }
+    },
+    {
+      "blind_query_id": "Q075",
+      "original_query_id": "e09",
+      "split": "eval",
+      "domain": "containers",
+      "formulation": "semantic",
+      "candidate_count": 4,
+      "candidate_provenance": {
+        "gpu-kubernetes-operations": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "gpu-server-management": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3"
+        ],
+        "llm-inference-scaling": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "model-serving-kubernetes": [
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ]
+      },
+      "ground_truth_relevant": {
+        "gpu-kubernetes-operations": 2,
+        "model-serving-kubernetes": 2
+      }
+    },
+    {
+      "blind_query_id": "Q076",
+      "original_query_id": "e33",
+      "split": "eval",
+      "domain": "cloud",
+      "formulation": "exact",
+      "candidate_count": 3,
+      "candidate_provenance": {
+        "cloudflare-r2": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "cloudflare-workers": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "cloudflare-workers-expert": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ]
+      },
+      "ground_truth_relevant": {
+        "cloudflare-workers": 2,
+        "cloudflare-r2": 2
+      }
+    },
+    {
+      "blind_query_id": "Q077",
+      "original_query_id": "t43",
+      "split": "tune",
+      "domain": "mobile",
+      "formulation": "exact",
+      "candidate_count": 6,
+      "candidate_provenance": {
+        "animate-expo": [
+          "provisional_relevant_pool"
+        ],
+        "expo-ui": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "react-native-architecture": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3"
+        ],
+        "expo-animation": [
+          "provisional_relevant_pool"
+        ],
+        "react-native-design": [
+          "mode:neural_only:top3"
+        ],
+        "react-native-skills": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ]
+      },
+      "ground_truth_relevant": {
+        "expo-animation": 2,
+        "animate-expo": 1
+      }
+    },
+    {
+      "blind_query_id": "Q078",
+      "original_query_id": "e10",
+      "split": "eval",
+      "domain": "containers",
+      "formulation": "underspecified",
+      "candidate_count": 5,
+      "candidate_provenance": {
+        "docker-expert": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "docker-management": [
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "cloudish": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3"
+        ],
+        "azure-containerregistry-py": [
+          "mode:bm25:top3"
+        ],
+        "container-hardening": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ]
+      },
+      "ground_truth_relevant": {
+        "docker-expert": 2,
+        "docker-management": 2
+      }
+    },
+    {
+      "blind_query_id": "Q079",
+      "original_query_id": "t20",
+      "split": "tune",
+      "domain": "containers",
+      "formulation": "exact",
+      "candidate_count": 5,
+      "candidate_provenance": {
+        "macos-spm-app-packaging": [
+          "mode:bm25:top3"
+        ],
+        "helm-charts": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "helm-chart-scaffolding": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "kubernetes-deployment": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "ui-page": [
+          "mode:bm25:top3"
+        ]
+      },
+      "ground_truth_relevant": {
+        "helm-chart-scaffolding": 2,
+        "helm-charts": 1
+      }
+    },
+    {
+      "blind_query_id": "Q080",
+      "original_query_id": "t42",
+      "split": "tune",
+      "domain": "negative",
+      "formulation": "no-relevant",
+      "candidate_count": 6,
+      "candidate_provenance": {
+        "agent-self-scheduling": [
+          "mode:bm25:top3"
+        ],
+        "startup-financial-modeling": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "ghost-qa": [
+          "mode:bm25:top3"
+        ],
+        "startup-metrics-framework": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "team-composition-analysis": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "angular": [
+          "mode:bm25:top3"
+        ]
+      },
+      "ground_truth_relevant": {}
+    },
+    {
+      "blind_query_id": "Q081",
+      "original_query_id": "e22",
+      "split": "eval",
+      "domain": "negative",
+      "formulation": "no-relevant",
+      "candidate_count": 7,
+      "candidate_provenance": {
+        "hunt-xss": [
+          "mode:neural_only:top3"
+        ],
+        "waf-setup": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3"
+        ],
+        "hunt-rag-vector": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "new-relic": [
+          "mode:bm25:top3"
+        ],
+        "hunt-exceptional-conditions": [
+          "mode:neural_only:top3"
+        ],
+        "security-scanning-security-sast": [
+          "mode:calibrated_w065:top3"
+        ],
+        "azure-mgmt-applicationinsights-dotnet": [
+          "mode:bm25:top3"
+        ]
+      },
+      "ground_truth_relevant": {}
+    },
+    {
+      "blind_query_id": "Q082",
+      "original_query_id": "e18",
+      "split": "eval",
+      "domain": "ai-ml",
+      "formulation": "underspecified",
+      "candidate_count": 8,
+      "candidate_provenance": {
+        "llm-fine-tuning": [
+          "mode:neural_only:top3"
+        ],
+        "finetuning-method-selection": [
+          "provisional_relevant_pool"
+        ],
+        "llm-security": [
+          "mode:bm25:top3"
+        ],
+        "unsloth-finetuning": [
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "hunt-llm-ai": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3"
+        ],
+        "finetune-llm": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "llm-ops": [
+          "mode:bm25:top3"
+        ],
+        "llm-application-dev-prompt-optimize": [
+          "mode:calibrated_w065:top3"
+        ]
+      },
+      "ground_truth_relevant": {
+        "finetune-llm": 2,
+        "finetuning-method-selection": 2,
+        "unsloth-finetuning": 1
+      }
+    },
+    {
+      "blind_query_id": "Q083",
+      "original_query_id": "t08",
+      "split": "tune",
+      "domain": "python",
+      "formulation": "exact",
+      "candidate_count": 6,
+      "candidate_provenance": {
+        "fastapi-pro": [
+          "provisional_relevant_pool"
+        ],
+        "trpc-fullstack": [
+          "mode:neural_only:top3"
+        ],
+        "fastapi-router-py": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "templates": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3"
+        ],
+        "api-designer": [
+          "mode:bm25:top3"
+        ],
+        "fastapi-templates": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ]
+      },
+      "ground_truth_relevant": {
+        "fastapi-router-py": 2,
+        "fastapi-templates": 2,
+        "fastapi-pro": 1
+      }
+    },
+    {
+      "blind_query_id": "Q084",
+      "original_query_id": "t40",
+      "split": "tune",
+      "domain": "tooling",
+      "formulation": "exact",
+      "candidate_count": 7,
+      "candidate_provenance": {
+        "sort-the-issue": [
+          "provisional_relevant_pool"
+        ],
+        "tokenwise": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3"
+        ],
+        "automatic-skill-router": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "triage": [
+          "mode:bm25:top3"
+        ],
+        "ask-matt": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "skill-router": [
+          "mode:neural_only:top3"
+        ],
+        "evolution": [
+          "mode:bm25:top3"
+        ]
+      },
+      "ground_truth_relevant": {
+        "automatic-skill-router": 2,
+        "sort-the-issue": 2
+      }
+    },
+    {
+      "blind_query_id": "Q085",
+      "original_query_id": "t60",
+      "split": "tune",
+      "domain": "negative",
+      "formulation": "no-relevant",
+      "candidate_count": 5,
+      "candidate_provenance": {
+        "glassmorphism": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "glasser": [
+          "mode:neural_only:top3"
+        ],
+        "zoho-crm-automation": [
+          "mode:neural_only:top3"
+        ],
+        "lead-magnets": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3"
+        ],
+        "swiftui-liquid-glass": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3"
+        ]
+      },
+      "ground_truth_relevant": {}
+    },
+    {
+      "blind_query_id": "Q086",
+      "original_query_id": "e17",
+      "split": "eval",
+      "domain": "ai-ml",
+      "formulation": "semantic",
+      "candidate_count": 7,
+      "candidate_provenance": {
+        "hunt-rag-vector": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "rag-engineer": [
+          "mode:bm25:top3"
+        ],
+        "security-automation": [
+          "mode:bm25:top3"
+        ],
+        "rag-implementation": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3"
+        ],
+        "vector-database-ops": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "postgres-patterns": [
+          "mode:neural_only:top3"
+        ],
+        "rag-infrastructure": [
+          "provisional_relevant_pool"
+        ]
+      },
+      "ground_truth_relevant": {
+        "hunt-rag-vector": 2,
+        "rag-infrastructure": 1
+      }
+    },
+    {
+      "blind_query_id": "Q087",
+      "original_query_id": "t03",
+      "split": "tune",
+      "domain": "rust",
+      "formulation": "exact",
+      "candidate_count": 4,
+      "candidate_provenance": {
+        "azure-cosmos-rust": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "azure-cosmos-ts": [
+          "mode:bm25:top3"
+        ],
+        "azure-resource-manager-cosmosdb-dotnet": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "azure-cosmos-py": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ]
+      },
+      "ground_truth_relevant": {
+        "azure-cosmos-rust": 2
+      }
+    },
+    {
+      "blind_query_id": "Q088",
+      "original_query_id": "t32",
+      "split": "tune",
+      "domain": "testing",
+      "formulation": "exact",
+      "candidate_count": 4,
+      "candidate_provenance": {
+        "pytest-skill": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "python-testing-patterns": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "python-testing": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "agentic-test-audit": [
+          "mode:bm25:top3"
+        ]
+      },
+      "ground_truth_relevant": {
+        "pytest-skill": 2
+      }
+    },
+    {
+      "blind_query_id": "Q089",
+      "original_query_id": "e08",
+      "split": "eval",
+      "domain": "cloud",
+      "formulation": "exact",
+      "candidate_count": 7,
+      "candidate_provenance": {
+        "aws-cloudtrail": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "security-auditor": [
+          "mode:bm25:top3"
+        ],
+        "aws-iam-best-practices": [
+          "mode:neural_only:top3"
+        ],
+        "security-scanning-security-hardening": [
+          "mode:bm25:top3"
+        ],
+        "aws-compliance-checker": [
+          "provisional_relevant_pool"
+        ],
+        "web3-audit": [
+          "mode:calibrated_w065:top3"
+        ],
+        "aws-security-audit": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ]
+      },
+      "ground_truth_relevant": {
+        "aws-compliance-checker": 2,
+        "aws-security-audit": 2
+      }
+    },
+    {
+      "blind_query_id": "Q090",
+      "original_query_id": "e03",
+      "split": "eval",
+      "domain": "python",
+      "formulation": "semantic",
+      "candidate_count": 5,
+      "candidate_provenance": {
+        "fastapi-pro": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "python-fastapi-development": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "python-development-python-scaffold": [
+          "mode:bm25:top3"
+        ],
+        "fastapi-templates": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3"
+        ],
+        "fastapi-router-py": [
+          "mode:neural_only:top3"
+        ]
+      },
+      "ground_truth_relevant": {
+        "fastapi-pro": 2,
+        "python-fastapi-development": 2
+      }
+    },
+    {
+      "blind_query_id": "Q091",
+      "original_query_id": "t48",
+      "split": "tune",
+      "domain": "data",
+      "formulation": "exact",
+      "candidate_count": 4,
+      "candidate_provenance": {
+        "jq": [
+          "mode:bm25:top3"
+        ],
+        "dbt-transformation-patterns": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "data-engineer": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "airflow-dag-patterns": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ]
+      },
+      "ground_truth_relevant": {
+        "airflow-dag-patterns": 2,
+        "dbt-transformation-patterns": 2
+      }
+    },
+    {
+      "blind_query_id": "Q092",
+      "original_query_id": "t41",
+      "split": "tune",
+      "domain": "negative",
+      "formulation": "no-relevant",
+      "candidate_count": 8,
+      "candidate_provenance": {
+        "algolia-search": [
+          "mode:calibrated_w065:top3"
+        ],
+        "react-patterns": [
+          "mode:neural_only:top3"
+        ],
+        "performance-tuning": [
+          "mode:neural_only:top3"
+        ],
+        "ollama-stack": [
+          "mode:bm25:top3"
+        ],
+        "fp-refactor": [
+          "mode:neural_only:top3"
+        ],
+        "instructree": [
+          "mode:bm25:top3"
+        ],
+        "lookdev-auto": [
+          "mode:calibrated_w065:top3"
+        ],
+        "llm-application-dev-prompt-optimize": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3"
+        ]
+      },
+      "ground_truth_relevant": {}
+    },
+    {
+      "blind_query_id": "Q093",
+      "original_query_id": "e24",
+      "split": "eval",
+      "domain": "mobile",
+      "formulation": "exact",
+      "candidate_count": 4,
+      "candidate_provenance": {
+        "react-native-design": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "mobile-design": [
+          "mode:bm25:top3"
+        ],
+        "mobile-developer": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ],
+        "react-native-architecture": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ]
+      },
+      "ground_truth_relevant": {
+        "react-native-design": 2,
+        "react-native-architecture": 2
+      }
+    },
+    {
+      "blind_query_id": "Q094",
+      "original_query_id": "t35",
+      "split": "tune",
+      "domain": "ai-ml",
+      "formulation": "exact",
+      "candidate_count": 6,
+      "candidate_provenance": {
+        "llm-cost-optimization": [
+          "mode:bm25:top3"
+        ],
+        "llm-app-patterns": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "hunt-llm-ai": [
+          "provisional_relevant_pool"
+        ],
+        "ai-security-hardening": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3"
+        ],
+        "llm-app-security": [
+          "mode:neural_only:top3"
+        ],
+        "llm-security": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3"
+        ]
+      },
+      "ground_truth_relevant": {
+        "llm-app-patterns": 2,
+        "hunt-llm-ai": 1
+      }
+    },
+    {
+      "blind_query_id": "Q095",
+      "original_query_id": "t09",
+      "split": "tune",
+      "domain": "databases",
+      "formulation": "exact",
+      "candidate_count": 4,
+      "candidate_provenance": {
+        "postgresql-optimization": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "postgres-best-practices": [
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "postgres-patterns": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3"
+        ],
+        "postgresql": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ]
+      },
+      "ground_truth_relevant": {
+        "postgres-best-practices": 2,
+        "postgresql-optimization": 2,
+        "postgresql": 1
+      }
+    },
+    {
+      "blind_query_id": "Q096",
+      "original_query_id": "t55",
+      "split": "tune",
+      "domain": "api",
+      "formulation": "exact",
+      "candidate_count": 5,
+      "candidate_provenance": {
+        "grpc-golang": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "graphql": [
+          "mode:bm25:top3",
+          "mode:calibrated_w065:top3"
+        ],
+        "graphql-architect": [
+          "mode:calibrated_w065:top3",
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "graphql-schema": [
+          "mode:neural_only:top3",
+          "provisional_relevant_pool"
+        ],
+        "database-design": [
+          "mode:bm25:top3"
+        ]
+      },
+      "ground_truth_relevant": {
+        "grpc-golang": 2,
+        "graphql-schema": 2,
+        "graphql-architect": 1
+      }
+    }
+  ]
+}

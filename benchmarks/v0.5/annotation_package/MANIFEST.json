@@ -1,0 +1,36 @@
+{
+  "package_version": "1.2.0",
+  "builder_version": "1.2.0",
+  "git_commit": "d899b8686ac6b33c90752a24ce43339aa3334e40",
+  "generated_at_utc": "2026-12-05T22:33:48Z",
+  "source_dataset": "benchmarks/v0.5/real_queries_v3.json",
+  "source_dataset_sha256": "57d0e7f964bd6676a7ae883ddf50cd6fdbe269681b5dbbdb32fe8e82269d9fe3",
+  "evaluation_evidence": "docs/release/v0.5/evidence/m3-retrieval-eval.json",
+  "evaluation_evidence_sha256": "404082096a8d580b864b7f66e98fefb82a392234f9ca5f094cfdbf3bf41cb56b",
+  "shuffle_seed": 20261206,
+  "candidate_coverage_policy": "union(provisional_relevant_pool, top3_ids across all 9 modes in m3-retrieval-eval.json); m3-retrieval-eval.json records top3_ids rather than top10_ids",
+  "dataset_counts": {
+    "total": 96,
+    "tune": 60,
+    "eval": 36,
+    "eval_positive": 33,
+    "eval_negative": 3
+  },
+  "total_candidate_pairs": 532,
+  "generated_artifacts": [
+    "reviewer/blinded_candidates.json",
+    "reviewer/reviewer_a_template.csv",
+    "reviewer/reviewer_b_template.csv",
+    "private/reconciliation_mapping.json",
+    "ANNOTATOR_INSTRUCTIONS.md",
+    "README.md"
+  ],
+  "files_sha256": {
+    "reviewer/blinded_candidates.json": "c420d420358fa2adcb2acfe9a9c8b447058712e3e2f83490889f8cea204f3c88",
+    "reviewer/reviewer_a_template.csv": "33c255d180065697f2ed1f4c9bff0f5ce45b17bd15ce04eecd0ca34684d4be55",
+    "reviewer/reviewer_b_template.csv": "537f5a3142e2bc28ac328c8e12def8a462992c6253a0324f4c69d97e2f3c418e",
+    "private/reconciliation_mapping.json": "9ea1d04c6c9cb8d8172ef44ae56811aef1c4011763a54e4c04ab3458efa5ace9",
+    "ANNOTATOR_INSTRUCTIONS.md": "93feba6156434aef278b883f72e24d808ad81c1dfc95a615ec4e3d0f95b8ec15",
+    "README.md": "063f87117514a26233a7e43081aeb68299a318623edca99d1d70b0966bbd8c2d"
+  }
+}
