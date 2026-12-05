@@ -7,7 +7,7 @@
 ## 1. Project Identity
 
 - **Project Name:** Skill Router (`skill-router` CLI / `router-core` workspace)
-- **Technical Description:** Native Rust workspace for decomposing developer tasks, indexing and searching large skill catalogues (`3,242+` skills), scanning third-party skill instructions for security risks, and managing cross-process-safe local skill installations.
+- **Technical Description:** Native Rust workspace for decomposing developer tasks, indexing and searching large skill catalogues (`3,241+` skills), scanning third-party skill instructions for security risks, and managing cross-process-safe local skill installations.
 - **Problem Statement:** AI coding agents need reliable, low-latency, offline-capable discovery and safe installation of domain-specific skills without silent ledger corruption, unbounded embedding memory spikes, or unvetted remote code execution.
 - **Intended Users:** AI agent runtime integrators (`antigravity`, `claude-code`, `codex`, `cursor`, `gemini-cli`, `copilot`), CLI developers, and retrieval/reliability researchers.
 - **Current Development Version:** Cargo workspace `0.3.0` (`V0.5` engineering milestones merged on `main`; `v0.5.0` release tag **not yet created** pending `V0.5-AC-08`).
@@ -187,7 +187,8 @@ cargo run -q -p router-cli -- find "postgres" --limit 5 --json
 
 ## 8. Configuration and Data Management
 
-- **Skill Catalogue Directories:** `skills/community/<skill-id>/SKILL.md` and `skills/core/<skill-id>/SKILL.md` (`3,242` verified skills).
+- **Skill Catalogue Directories:** `skills/community/<skill-id>/SKILL.md` and `skills/core/<skill-id>/SKILL.md` (`3,241` tracked skills).
+- **Authoritative Skill Discovery Index:** [router.md](router.md) (`3,241` indexed skills; regenerated via `node scripts/router-index.mjs --generate` and validated via `npm run verify:router`).
 - **JSON & SQLite Catalogue:** `catalog/skillsdirectory-index.json` and `catalog/skills.db` (SQLite WAL + FTS5 + `skill_embeddings`).
 - **Installed Skills & Transaction State:** `.agents/skills/<skill>/`, `.installed-skills.json` (ledger), `<ledger>.lock` (advisory lock), and `.skill-router-tx.json` (crash-recovery intent).
 - **Environment Variables:**
@@ -242,6 +243,7 @@ CI (`.github/workflows/test.yml`) runs across `ubuntu-latest`, `macos-latest`, a
 - `node scripts/parity-harness.mjs` (`RUST-AC-16`)
 - `cargo bench -p router-core --bench router_benchmarks -- --enforce-thresholds` (`RUST-AC-17`)
 - `npm run test:legacy-archive` on Node 20 and Node 22 (`tests/legacy-v0.2-reference/`)
+- `npm run verify:router` and `npm run test:router` (validates [router.md](router.md) skill index synchronization, metadata completeness, and drift detection)
 - `Linux Strict Network-Isolated Offline ONNX Test` (runs inside an isolated Linux network namespace)
 - `Optional Live ONNX Model Verification` (manual `workflow_dispatch` only; skipped on push/PR)
 - Annotation pipeline validation: `python benchmarks/v0.5/annotation_package/validate_package.py` and `python benchmarks/v0.5/annotation_package/test_annotation_pipeline.py -v`
