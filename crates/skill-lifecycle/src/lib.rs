@@ -448,12 +448,28 @@ impl InstalledTracker {
         }
     }
 
+    fn path_exists_no_follow(path: &Path) -> std::io::Result<bool> {
+        match std::fs::symlink_metadata(path) {
+            Ok(_) => Ok(true),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(e) => Err(e),
+        }
+    }
+
     fn remove_path_any(path: &Path) -> std::io::Result<()> {
         match std::fs::symlink_metadata(path) {
             Ok(meta) => {
                 if meta.file_type().is_dir() {
                     std::fs::remove_dir_all(path)
                 } else {
+                    #[cfg(windows)]
+                    if meta.file_type().is_symlink() {
+                        use std::os::windows::fs::MetadataExt;
+                        const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
+                        if meta.file_attributes() & FILE_ATTRIBUTE_DIRECTORY != 0 {
+                            return std::fs::remove_dir(path);
+                        }
+                    }
                     std::fs::remove_file(path)
                 }
             }
@@ -588,7 +604,16 @@ impl InstalledTracker {
                 && s.last_tx_id.as_deref() == Some(tx.tx_id.as_str())
         });
 
-        if tx.stage == TxStage::Committed || committed_in_ledger {
+        if tx.stage == TxStage::Committed && !committed_in_ledger {
+            return Err(LifecycleError::TamperDetected(format!(
+                "Committed transaction '{}' is missing from ledger (expected hash {}); preserving journal '{}' and backup for recovery.",
+                tx.tx_id,
+                tx.expected_hash,
+                tx_path.display()
+            )));
+        }
+
+        if committed_in_ledger {
             let meta = std::fs::symlink_metadata(&dest_dir).map_err(|e| {
                 LifecycleError::TamperDetected(format!(
                     "Committed transaction '{}' destination '{}' is missing or inaccessible ({}); preserving journal '{}' and backup for recovery.",
@@ -634,10 +659,10 @@ impl InstalledTracker {
                     tx_path.display()
                 )));
             }
-            if std::fs::symlink_metadata(&backup_dir).is_ok() {
+            if Self::path_exists_no_follow(&backup_dir)? {
                 Self::remove_path_any(&backup_dir)?;
             }
-            if std::fs::symlink_metadata(&staging_dir).is_ok() {
+            if Self::path_exists_no_follow(&staging_dir)? {
                 Self::remove_path_any(&staging_dir)?;
             }
             std::fs::remove_file(&tx_path)?;
@@ -646,16 +671,16 @@ impl InstalledTracker {
 
         // Pre-commit crash recovery: never silently bless unverified content
         if tx.had_existing_dir {
-            if std::fs::symlink_metadata(&backup_dir).is_ok() {
-                if std::fs::symlink_metadata(&dest_dir).is_ok() {
+            if Self::path_exists_no_follow(&backup_dir)? {
+                if Self::path_exists_no_follow(&dest_dir)? {
                     Self::remove_path_any(&dest_dir)?;
                 }
                 std::fs::rename(&backup_dir, &dest_dir)?;
             }
-        } else if std::fs::symlink_metadata(&dest_dir).is_ok() {
+        } else if Self::path_exists_no_follow(&dest_dir)? {
             Self::remove_path_any(&dest_dir)?;
         }
-        if std::fs::symlink_metadata(&staging_dir).is_ok() {
+        if Self::path_exists_no_follow(&staging_dir)? {
             Self::remove_path_any(&staging_dir)?;
         }
         let rolled_back_tx = PendingTx {
@@ -784,8 +809,8 @@ impl InstalledTracker {
             validate_relative_dir_path(&skill.installation_path)?;
             if let Some(idx) = existing_idx {
                 let existing = &ledger.installed[idx];
-                let existing_rel = validate_relative_dir_path(&existing.installation_path)?;
                 if !force {
+                    let existing_rel = validate_relative_dir_path(&existing.installation_path)?;
                     let skill_dir = self.root_dir.join(&existing_rel);
                     if skill_dir.exists() {
                         let current_hash = compute_directory_sha256(&skill_dir).map_err(|e| {
@@ -1485,7 +1510,7 @@ impl InstalledTracker {
                 }
             }
 
-            let had_existing_dir = dest_abs_dir.exists();
+            let had_existing_dir = Self::path_exists_no_follow(&dest_abs_dir)?;
             let pending_tx = PendingTx {
                 tx_id: tx_id.to_string(),
                 stage: TxStage::Prepared,
@@ -4039,6 +4064,98 @@ mod tests {
             v1_hash
         );
         assert_eq!(tracker.verify_skills().unwrap().intact, 1);
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_committed_journal_without_ledger_entry_preserves_backup_and_journal() {
+        let temp_dir = std::env::temp_dir().join(format!(
+            "test_committed_missing_ledger_{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&temp_dir).unwrap();
+        let tracker = create_test_tracker(&temp_dir);
+        let _v1_hash = seed_existing_v1_skill(&temp_dir, &tracker);
+
+        let tx_id = uuid::Uuid::new_v4().to_string();
+        let backup_dir = temp_dir.join(format!(".agents/skills/.backup.{}", tx_id));
+        std::fs::create_dir_all(&backup_dir).unwrap();
+        std::fs::write(backup_dir.join("SKILL.md"), "# V1 backup\n").unwrap();
+
+        let pending = PendingTx {
+            tx_id: tx_id.clone(),
+            stage: TxStage::Committed,
+            skill_id: "owner/repo/demo".to_string(),
+            dest_rel_dir: ".agents/skills/demo".to_string(),
+            staging_rel_dir: format!(".agents/skills/.staging.{}", tx_id),
+            backup_rel_dir: format!(".agents/skills/.backup.{}", tx_id),
+            had_existing_dir: true,
+            expected_hash: "deadbeef".to_string(),
+        };
+        tracker.write_tx_intent_unlocked(&pending).unwrap();
+
+        let err = tracker.recover().unwrap_err();
+        assert!(matches!(err, LifecycleError::TamperDetected(_)));
+        assert!(tracker.tx_intent_path().exists());
+        assert!(backup_dir.exists());
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_forced_record_installation_repairs_invalid_old_path() {
+        let temp_dir =
+            std::env::temp_dir().join(format!("test_force_repair_path_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&temp_dir).unwrap();
+        let tracker = create_test_tracker(&temp_dir);
+
+        let now = Utc::now();
+        let bad_ledger = LedgerFile {
+            schema_version: "1.0.0".to_string(),
+            last_updated: now,
+            installed: vec![InstalledSkill {
+                skill_id: "owner/repo/demo".to_string(),
+                name: "demo".to_string(),
+                version: "1.0.0".to_string(),
+                source: "owner/repo".to_string(),
+                commit_sha: "oldsha".to_string(),
+                license: "MIT".to_string(),
+                content_hash: "oldhash".to_string(),
+                installed_at: now,
+                last_verification: now,
+                installation_path: "../../outside".to_string(),
+                trust_status: "APPROVED".to_string(),
+                target_agent: "antigravity".to_string(),
+                last_tx_id: None,
+            }],
+        };
+        tracker.save_ledger(bad_ledger).unwrap();
+
+        let repaired = InstalledSkill {
+            skill_id: "owner/repo/demo".to_string(),
+            name: "demo".to_string(),
+            version: "2.0.0".to_string(),
+            source: "owner/repo".to_string(),
+            commit_sha: "newsha".to_string(),
+            license: "MIT".to_string(),
+            content_hash: "newhash".to_string(),
+            installed_at: now,
+            last_verification: now,
+            installation_path: ".agents/skills/demo".to_string(),
+            trust_status: "APPROVED".to_string(),
+            target_agent: "antigravity".to_string(),
+            last_tx_id: None,
+        };
+
+        let non_force_err = tracker
+            .record_installation(repaired.clone(), false)
+            .unwrap_err();
+        assert!(matches!(non_force_err, LifecycleError::InvalidPath(_)));
+
+        let updated = tracker.record_installation(repaired, true).unwrap();
+        assert_eq!(updated.len(), 1);
+        assert_eq!(updated[0].installation_path, ".agents/skills/demo");
 
         let _ = std::fs::remove_dir_all(&temp_dir);
     }

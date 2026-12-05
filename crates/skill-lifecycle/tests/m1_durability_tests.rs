@@ -219,7 +219,10 @@ fn test_m1_crash_recovery_prepared_and_committed_and_idempotent() {
     tracker.recover().unwrap();
     assert_eq!(tracker.verify_skills().unwrap().intact, 1);
 
-    // 2. Crash in Committed state before backup cleanup
+    // 2. Crash in Committed state before backup cleanup (ledger row carries matching last_tx_id)
+    let mut committed_skill = dummy_skill("my-skill", &old_hash);
+    committed_skill.last_tx_id = Some("tx2".to_string());
+    tracker.record_installation(committed_skill, true).unwrap();
     let backup2 = skills_base.join(".backup.tx2");
     std::fs::create_dir_all(&backup2).unwrap();
     std::fs::write(backup2.join("SKILL.md"), "old-backup").unwrap();
@@ -261,9 +264,9 @@ fn test_m1_committed_recovery_rejects_missing_and_non_dir_and_hash_mismatch_pres
     std::fs::create_dir_all(&backup).unwrap();
     std::fs::write(backup.join("SKILL.md"), "---\nname: comm\n---\n# Valid\n").unwrap();
     let expected_hash = compute_directory_sha256(&backup).unwrap();
-    tracker
-        .record_installation(dummy_skill("comm", &expected_hash), false)
-        .unwrap();
+    let mut comm_skill = dummy_skill("comm", &expected_hash);
+    comm_skill.last_tx_id = Some("tx_comm".to_string());
+    tracker.record_installation(comm_skill, false).unwrap();
 
     let write_committed_tx = || {
         std::fs::write(

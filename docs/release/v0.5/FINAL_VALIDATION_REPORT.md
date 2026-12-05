@@ -24,8 +24,8 @@
 - `cargo +stable-x86_64-pc-windows-gnu check --workspace`: **PASS**
 - `cargo +stable-x86_64-pc-windows-gnu clippy --workspace --all-targets --all-features -- -D warnings`: **PASS**
 - `cargo +stable-x86_64-pc-windows-gnu build --workspace`: **PASS**
-- `cargo +stable-x86_64-pc-windows-gnu test --workspace`: **PASS** (`84` passed, `0` failed, `1` ignored requiring `--features onnx`)
-  - `skill-lifecycle`: `27/27` unit + `1/1` `m0_concurrency_repro` + `5/5` `m1_durability_tests` (`33/33`)
+- `cargo +stable-x86_64-pc-windows-gnu test --workspace`: **PASS** (`86` passed, `0` failed, `1` ignored requiring `--features onnx`)
+  - `skill-lifecycle`: `29/29` unit + `1/1` `m0_concurrency_repro` + `5/5` `m1_durability_tests` (`35/35`)
   - `router-core`: `7/7`
   - `router-cli`: `5/5` (`cli_integration`) + `1/1` (`offline_onnx_integration`, `1` ignored) (`6/6`)
   - Remaining crates (`agent-orchestrator` `2`, `execution-engine` `2`, `issue-analyzer` `2`, `runtime-adapters` `1`, `skill-activation` `6`, `skill-discovery` `7`, `skill-ranking` `9`, `skill-registry` `3`, `skill-security` `3`, `task-intelligence` `3`): `38/38`
@@ -66,9 +66,19 @@
 |---|---|---|---|
 | **V0.5-AC-01** | M0 baseline & audit | **PASS** | `m0_concurrency_repro.rs`, `m0-cold-onnx-baseline.json`, `M0_BASELINE_AUDIT.md` |
 | **V0.5-AC-02** | Cross-process advisory locking | **PASS** | `skill-lifecycle/src/lib.rs`, `m0_concurrency_repro`, `m1_durability_tests` |
-| **V0.5-AC-03** | Durable transaction intent & crash recovery | **PASS** | `Prepared`/`Committed`/`RolledBack` + 27 unit & 5 durability tests |
+| **V0.5-AC-03** | Durable transaction intent & crash recovery | **PASS** | `Prepared`/`Committed`/`RolledBack` + 29 unit & 5 durability tests |
 | **V0.5-AC-04** | Coordinated `verify_skills` & contention | **PASS** | `test_m1_lock_contention_timeout_and_process_kill_recovery` |
 | **V0.5-AC-05** | Bounded cold ONNX indexing (`<= 512 MB`) | **PASS** | `m2-cold-onnx-bounded.json` (`173.21 MB` peak RSS, `43.91 texts/s`), `m2-comparison.md` |
 | **V0.5-AC-06** | Expanded retrieval dataset & uncertainty | **PASS** | `real_queries_v3.json` (`SHA-256: 57d0e7f9...`), `m3-retrieval-eval.json` |
 | **V0.5-AC-07** | Local & cross-platform CI gates | **PASS (local) / CI pending push** | Local suite passed; cross-platform CI run triggered on final commit |
 | **V0.5-AC-08** | Independent blinded human annotation (`>=2` reviewers) | **NOT VERIFIED** | Protocol in `review_protocol.md`; no external reviewers participated |
+
+---
+
+## 6. Owner-Authorized Review Exception (PR #6 Only)
+
+- **Sole Collaborator & Author:** `callmetechnophile` is the PR #6 author and sole repository collaborator; no independent human reviewer is available.
+- **Explicit Owner Authorization:** On `2026-12-06`, the repository owner explicitly authorized merging PR #6 into `main` without an independent human approval as a **PR #6-only review-process exception** (not changing the repository's normal review policy).
+- **Automated Review Evidence:** CodeRabbit automated reviews [`6205063360`](https://github.com/callmetechnophile/skills/pull/6#pullrequestreview-6205063360) and [`6205443973`](https://github.com/callmetechnophile/skills/pull/6#pullrequestreview-6205443973) are recorded strictly as **automated review evidence**, never as independent human approval.
+- **Branch Protection:** `main` has no active branch-protection rulesets blocking an owner-authorized merge.
+- **`V0.5-AC-08` Separation:** Engineering merge proceeds under this exception while external blinded human annotation (`V0.5-AC-08`) remains **`NOT VERIFIED`**.
