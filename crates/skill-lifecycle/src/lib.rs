@@ -563,7 +563,7 @@ impl InstalledTracker {
 
     fn recover_pending_transactions_unlocked(&self) -> Result<(), LifecycleError> {
         let tx_path = self.tx_intent_path();
-        if !tx_path.exists() {
+        if !Self::path_exists_no_follow(&tx_path)? {
             return Ok(());
         }
         let raw = std::fs::read_to_string(&tx_path)?;
@@ -590,8 +590,8 @@ impl InstalledTracker {
         let backup_dir = self.root_dir.join(&backup_rel);
 
         if tx.stage == TxStage::RolledBack {
-            if staging_dir.exists() {
-                std::fs::remove_dir_all(&staging_dir)?;
+            if Self::path_exists_no_follow(&staging_dir)? {
+                Self::remove_path_any(&staging_dir)?;
             }
             std::fs::remove_file(&tx_path)?;
             return Ok(());
@@ -1527,13 +1527,31 @@ impl InstalledTracker {
             }
 
             if had_existing_dir {
-                if backup_dir.exists() {
-                    let _ = std::fs::remove_dir_all(&staging_dir);
-                    let _ = std::fs::remove_file(self.tx_intent_path());
-                    return Err(LifecycleError::TransactionFailed {
-                        stage: "BackupExisting".to_string(),
-                        message: format!("Backup directory collision at '{}'.", backup_dir.display()),
-                    });
+                match Self::path_exists_no_follow(&backup_dir) {
+                    Ok(true) => {
+                        let _ = std::fs::remove_dir_all(&staging_dir);
+                        let _ = std::fs::remove_file(self.tx_intent_path());
+                        return Err(LifecycleError::TransactionFailed {
+                            stage: "BackupExisting".to_string(),
+                            message: format!(
+                                "Backup directory collision at '{}'.",
+                                backup_dir.display()
+                            ),
+                        });
+                    }
+                    Ok(false) => {}
+                    Err(bk_err) => {
+                        let _ = std::fs::remove_dir_all(&staging_dir);
+                        let _ = std::fs::remove_file(self.tx_intent_path());
+                        return Err(LifecycleError::TransactionFailed {
+                            stage: "BackupExisting".to_string(),
+                            message: format!(
+                                "Failed to inspect backup path '{}': {}",
+                                backup_dir.display(),
+                                bk_err
+                            ),
+                        });
+                    }
                 }
                 if let Err(e) = std::fs::rename(&dest_abs_dir, &backup_dir) {
                     let _ = std::fs::remove_dir_all(&staging_dir);
@@ -1559,34 +1577,45 @@ impl InstalledTracker {
 
             if let Err(e) = replace_res {
                 let mut notes = Vec::new();
-                if staging_dir.exists() {
-                    if let Err(rm_err) = std::fs::remove_dir_all(&staging_dir) {
-                        notes.push(format!("staging cleanup error: {}", rm_err));
+                match Self::path_exists_no_follow(&staging_dir) {
+                    Ok(true) => {
+                        if let Err(rm_err) = Self::remove_path_any(&staging_dir) {
+                            notes.push(format!("staging cleanup error: {}", rm_err));
+                        }
                     }
+                    Ok(false) => {}
+                    Err(st_err) => notes.push(format!("staging lookup error: {}", st_err)),
                 }
-                if had_existing_dir && backup_dir.exists() {
-                    #[cfg(test)]
-                    let restore_res = if hooks.fail_stage
-                        == Some(FailStage::FilesystemReplaceBackupRestore)
-                    {
-                        Err(std::io::Error::other(
-                            "Injected FilesystemReplaceBackupRestore failure",
-                        ))
-                    } else {
-                        std::fs::rename(&backup_dir, &dest_abs_dir)
-                    };
-                    #[cfg(not(test))]
-                    let restore_res = std::fs::rename(&backup_dir, &dest_abs_dir);
+                if had_existing_dir {
+                    match Self::path_exists_no_follow(&backup_dir) {
+                        Ok(true) => {
+                            #[cfg(test)]
+                            let restore_res = if hooks.fail_stage
+                                == Some(FailStage::FilesystemReplaceBackupRestore)
+                            {
+                                Err(std::io::Error::other(
+                                    "Injected FilesystemReplaceBackupRestore failure",
+                                ))
+                            } else {
+                                std::fs::rename(&backup_dir, &dest_abs_dir)
+                            };
+                            #[cfg(not(test))]
+                            let restore_res = std::fs::rename(&backup_dir, &dest_abs_dir);
 
-                    if let Err(rb_err) = restore_res {
-                        notes.push(format!("backup restore error: {}", rb_err));
+                            if let Err(rb_err) = restore_res {
+                                notes.push(format!("backup restore error: {}", rb_err));
+                            }
+                        }
+                        Ok(false) => {}
+                        Err(bk_err) => notes.push(format!("backup lookup error: {}", bk_err)),
                     }
                 }
 
                 let rollback_verified = if had_existing_dir {
-                    dest_abs_dir.is_dir() && !backup_dir.exists()
+                    matches!(Self::path_exists_no_follow(&dest_abs_dir), Ok(true))
+                        && matches!(Self::path_exists_no_follow(&backup_dir), Ok(false))
                 } else {
-                    !dest_abs_dir.exists()
+                    matches!(Self::path_exists_no_follow(&dest_abs_dir), Ok(false))
                 };
                 if !rollback_verified && notes.is_empty() {
                     notes.push("post-rollback filesystem verification failed".to_string());
@@ -1749,16 +1778,18 @@ impl InstalledTracker {
                 #[cfg(test)]
                 let rm_res = if hooks.fail_stage == Some(FailStage::RollbackDestRemove) {
                     Err(std::io::Error::other("Injected RollbackDestRemove failure"))
-                } else if dest_abs_dir.exists() || dest_abs_dir.symlink_metadata().is_ok() {
-                    std::fs::remove_dir_all(&dest_abs_dir)
                 } else {
-                    Ok(())
+                    match Self::path_exists_no_follow(&dest_abs_dir) {
+                        Ok(true) => Self::remove_path_any(&dest_abs_dir),
+                        Ok(false) => Ok(()),
+                        Err(lookup_err) => Err(lookup_err),
+                    }
                 };
                 #[cfg(not(test))]
-                let rm_res = if dest_abs_dir.exists() || dest_abs_dir.symlink_metadata().is_ok() {
-                    std::fs::remove_dir_all(&dest_abs_dir)
-                } else {
-                    Ok(())
+                let rm_res = match Self::path_exists_no_follow(&dest_abs_dir) {
+                    Ok(true) => Self::remove_path_any(&dest_abs_dir),
+                    Ok(false) => Ok(()),
+                    Err(lookup_err) => Err(lookup_err),
                 };
 
                 let dest_removed_ok = match rm_res {
@@ -1769,34 +1800,45 @@ impl InstalledTracker {
                     }
                 };
 
-                if had_existing_dir && backup_dir.exists() {
-                    if dest_removed_ok {
-                        #[cfg(test)]
-                        let rb_res = if hooks.fail_stage == Some(FailStage::RollbackBackupRestore) {
-                            Err(std::io::Error::other(
-                                "Injected RollbackBackupRestore failure",
-                            ))
-                        } else {
-                            std::fs::rename(&backup_dir, &dest_abs_dir)
-                        };
-                        #[cfg(not(test))]
-                        let rb_res = std::fs::rename(&backup_dir, &dest_abs_dir);
+                if had_existing_dir {
+                    match Self::path_exists_no_follow(&backup_dir) {
+                        Ok(true) => {
+                            if dest_removed_ok {
+                                #[cfg(test)]
+                                let rb_res =
+                                    if hooks.fail_stage == Some(FailStage::RollbackBackupRestore) {
+                                        Err(std::io::Error::other(
+                                            "Injected RollbackBackupRestore failure",
+                                        ))
+                                    } else {
+                                        std::fs::rename(&backup_dir, &dest_abs_dir)
+                                    };
+                                #[cfg(not(test))]
+                                let rb_res = std::fs::rename(&backup_dir, &dest_abs_dir);
 
-                        if let Err(rb_err) = rb_res {
-                            rollback_notes.push(format!("backup restore error: {}", rb_err));
+                                if let Err(rb_err) = rb_res {
+                                    rollback_notes.push(format!("backup restore error: {}", rb_err));
+                                }
+                            } else {
+                                rollback_notes.push(
+                                    "backup restore skipped because destination removal failed"
+                                        .to_string(),
+                                );
+                            }
                         }
-                    } else {
-                        rollback_notes.push(
-                            "backup restore skipped because destination removal failed".to_string(),
-                        );
+                        Ok(false) => {}
+                        Err(bk_err) => {
+                            rollback_notes.push(format!("backup lookup error: {}", bk_err));
+                        }
                     }
                 }
 
                 // Verify resulting filesystem state before deciding whether to remove journal
                 let fs_state_consistent = if had_existing_dir {
-                    dest_abs_dir.is_dir() && !backup_dir.exists()
+                    matches!(Self::path_exists_no_follow(&dest_abs_dir), Ok(true))
+                        && matches!(Self::path_exists_no_follow(&backup_dir), Ok(false))
                 } else {
-                    !dest_abs_dir.exists()
+                    matches!(Self::path_exists_no_follow(&dest_abs_dir), Ok(false))
                 };
                 if !fs_state_consistent && rollback_notes.is_empty() {
                     rollback_notes.push(
@@ -1868,8 +1910,9 @@ impl InstalledTracker {
             };
             let _ = self.write_tx_intent_unlocked(&committed_tx);
 
-            let mut backup_cleaned = !had_existing_dir || std::fs::symlink_metadata(&backup_dir).is_err();
-            if had_existing_dir && std::fs::symlink_metadata(&backup_dir).is_ok() {
+            let mut backup_cleaned = !had_existing_dir
+                || matches!(Self::path_exists_no_follow(&backup_dir), Ok(false));
+            if had_existing_dir && !matches!(Self::path_exists_no_follow(&backup_dir), Ok(false)) {
                 match Self::remove_path_any(&backup_dir) {
                     Ok(()) => backup_cleaned = true,
                     Err(e) => {
@@ -1888,8 +1931,8 @@ impl InstalledTracker {
             Ok(record)
         })
         .inspect_err(|_e| {
-            if staging_dir.exists() {
-                let _ = std::fs::remove_dir_all(&staging_dir);
+            if matches!(Self::path_exists_no_follow(&staging_dir), Ok(true)) {
+                let _ = Self::remove_path_any(&staging_dir);
             }
         })?;
 
@@ -4156,6 +4199,171 @@ mod tests {
         let updated = tracker.record_installation(repaired, true).unwrap();
         assert_eq!(updated.len(), 1);
         assert_eq!(updated[0].installation_path, ".agents/skills/demo");
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    fn create_dangling_symlink_for_test(target: &Path, link_path: &Path) -> bool {
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(target, link_path).unwrap();
+            true
+        }
+        #[cfg(windows)]
+        {
+            match std::os::windows::fs::symlink_dir(target, link_path) {
+                Ok(()) => true,
+                Err(e)
+                    if e.raw_os_error() == Some(1314)
+                        || e.kind() == std::io::ErrorKind::PermissionDenied =>
+                {
+                    eprintln!(
+                        "Skipping Windows symlink test without Developer Mode / SeCreateSymbolicLinkPrivilege: {}",
+                        e
+                    );
+                    false
+                }
+                Err(e) => panic!("Failed to create Windows dangling symlink: {}", e),
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn test_dangling_symlink_rollback_after_filesystem_replace_failure() {
+        let temp_dir =
+            std::env::temp_dir().join(format!("test_dangling_fs_replace_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(temp_dir.join(".agents/skills")).unwrap();
+        let tracker = create_test_tracker(&temp_dir);
+
+        let dest_dir = temp_dir.join(".agents/skills/demo");
+        let missing_target = temp_dir.join("nonexistent-skill-target");
+        if !create_dangling_symlink_for_test(&missing_target, &dest_dir) {
+            let _ = std::fs::remove_dir_all(&temp_dir);
+            return;
+        }
+
+        let opts = InstallOptions {
+            repo: "owner/repo".to_string(),
+            skill: "demo".to_string(),
+            force: true,
+            ..Default::default()
+        };
+        let mut hooks = v2_install_hooks();
+        hooks.fail_stage = Some(FailStage::FilesystemReplace);
+
+        let err = tracker
+            .install_skill_with_hooks(&opts, hooks)
+            .await
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            LifecycleError::TransactionFailed { ref stage, .. } if stage == "FilesystemReplace"
+        ));
+
+        let meta = std::fs::symlink_metadata(&dest_dir).unwrap();
+        assert!(meta.file_type().is_symlink());
+        assert_eq!(std::fs::read_link(&dest_dir).unwrap(), missing_target);
+        assert!(!tracker.tx_intent_path().exists());
+
+        tracker.recover().unwrap();
+        tracker.recover().unwrap();
+        assert_eq!(std::fs::read_link(&dest_dir).unwrap(), missing_target);
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[tokio::test]
+    async fn test_dangling_symlink_rollback_after_ledger_commit_failure() {
+        let temp_dir = std::env::temp_dir().join(format!(
+            "test_dangling_ledger_commit_{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(temp_dir.join(".agents/skills")).unwrap();
+        let tracker = create_test_tracker(&temp_dir);
+
+        let dest_dir = temp_dir.join(".agents/skills/demo");
+        let missing_target = temp_dir.join("nonexistent-skill-target");
+        if !create_dangling_symlink_for_test(&missing_target, &dest_dir) {
+            let _ = std::fs::remove_dir_all(&temp_dir);
+            return;
+        }
+
+        let opts = InstallOptions {
+            repo: "owner/repo".to_string(),
+            skill: "demo".to_string(),
+            force: true,
+            ..Default::default()
+        };
+        let mut hooks = v2_install_hooks();
+        hooks.fail_stage = Some(FailStage::LedgerCommit);
+
+        let err = tracker
+            .install_skill_with_hooks(&opts, hooks)
+            .await
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            LifecycleError::TransactionFailed { ref stage, .. } if stage == "LedgerCommit"
+        ));
+
+        let meta = std::fs::symlink_metadata(&dest_dir).unwrap();
+        assert!(meta.file_type().is_symlink());
+        assert_eq!(std::fs::read_link(&dest_dir).unwrap(), missing_target);
+        assert!(!tracker.tx_intent_path().exists());
+        assert!(tracker.list_skills().unwrap().is_empty());
+
+        tracker.recover().unwrap();
+        tracker.recover().unwrap();
+        assert_eq!(std::fs::read_link(&dest_dir).unwrap(), missing_target);
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_dangling_symlink_recovery_after_interrupted_replace_is_idempotent() {
+        let temp_dir = std::env::temp_dir().join(format!(
+            "test_dangling_interrupted_{}",
+            uuid::Uuid::new_v4()
+        ));
+        let skills_base = temp_dir.join(".agents/skills");
+        std::fs::create_dir_all(&skills_base).unwrap();
+        let tracker = create_test_tracker(&temp_dir);
+
+        let tx_id = uuid::Uuid::new_v4().to_string();
+        let dest_dir = skills_base.join("demo");
+        let backup_dir = skills_base.join(format!(".backup.{}", tx_id));
+        let missing_target = temp_dir.join("nonexistent-skill-target");
+        if !create_dangling_symlink_for_test(&missing_target, &backup_dir) {
+            let _ = std::fs::remove_dir_all(&temp_dir);
+            return;
+        }
+
+        // Simulate interrupted replacement where V2 directory was placed at dest_dir
+        std::fs::create_dir_all(&dest_dir).unwrap();
+        std::fs::write(dest_dir.join("SKILL.md"), "# Interrupted V2\n").unwrap();
+
+        let pending = PendingTx {
+            tx_id: tx_id.clone(),
+            stage: TxStage::Prepared,
+            skill_id: "owner/repo/demo".to_string(),
+            dest_rel_dir: ".agents/skills/demo".to_string(),
+            staging_rel_dir: format!(".agents/skills/.staging.{}", tx_id),
+            backup_rel_dir: format!(".agents/skills/.backup.{}", tx_id),
+            had_existing_dir: true,
+            expected_hash: "deadbeef".to_string(),
+        };
+        tracker.write_tx_intent_unlocked(&pending).unwrap();
+
+        tracker.recover().unwrap();
+        assert!(!tracker.tx_intent_path().exists());
+        assert!(!InstalledTracker::path_exists_no_follow(&backup_dir).unwrap());
+        let meta = std::fs::symlink_metadata(&dest_dir).unwrap();
+        assert!(meta.file_type().is_symlink());
+        assert_eq!(std::fs::read_link(&dest_dir).unwrap(), missing_target);
+
+        // Idempotent repeated recovery
+        tracker.recover().unwrap();
+        assert_eq!(std::fs::read_link(&dest_dir).unwrap(), missing_target);
 
         let _ = std::fs::remove_dir_all(&temp_dir);
     }
