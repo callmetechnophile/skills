@@ -324,3 +324,76 @@ fn test_m1_committed_recovery_rejects_missing_and_non_dir_and_hash_mismatch_pres
 
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn test_m1_child_process_kill_mid_prepared_tx_recovers_backup() {
+    if let Ok(mode) = std::env::var("SR_M1_CRASH_WORKER") {
+        let root = std::env::var("SR_M1_ROOT").unwrap();
+        let tracker = InstalledTracker::new(&root);
+        let skills_base = Path::new(&root).join(".agents/skills");
+        let dest = skills_base.join("crash-skill");
+        let backup = skills_base.join(".backup.tx_kill");
+        let staging = skills_base.join(".staging.tx_kill");
+        if mode == "CRASH_PREPARED" {
+            std::fs::rename(&dest, &backup).unwrap();
+            std::fs::create_dir_all(&dest).unwrap();
+            std::fs::write(dest.join("SKILL.md"), "# Partial uncommitted\n").unwrap();
+            std::fs::create_dir_all(&staging).unwrap();
+            std::fs::write(
+                tracker.tx_intent_path(),
+                serde_json::json!({
+                    "tx_id": "tx_kill",
+                    "stage": "Prepared",
+                    "skill_id": "crash-skill",
+                    "dest_rel_dir": ".agents/skills/crash-skill",
+                    "staging_rel_dir": ".agents/skills/.staging.tx_kill",
+                    "backup_rel_dir": ".agents/skills/.backup.tx_kill",
+                    "had_existing_dir": true,
+                    "expected_hash": "0".repeat(64)
+                })
+                .to_string(),
+            )
+            .unwrap();
+            std::fs::write(Path::new(&root).join("crash_ready"), b"1").unwrap();
+            std::thread::sleep(Duration::from_secs(30));
+        }
+        return;
+    }
+
+    let root = std::env::temp_dir().join(format!("sr_m1_kill_tx_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let skills_base = root.join(".agents/skills");
+    let dest = skills_base.join("crash-skill");
+    std::fs::create_dir_all(&dest).unwrap();
+    std::fs::write(dest.join("SKILL.md"), "---\nname: crash-skill\n---\n# V1\n").unwrap();
+    let v1_hash = compute_directory_sha256(&dest).unwrap();
+
+    let tracker = InstalledTracker::new(&root);
+    tracker
+        .record_installation(dummy_skill("crash-skill", &v1_hash), false)
+        .unwrap();
+
+    let exe = std::env::current_exe().unwrap();
+    let mut child = Command::new(&exe)
+        .env("SR_M1_CRASH_WORKER", "CRASH_PREPARED")
+        .env("SR_M1_ROOT", root.to_str().unwrap())
+        .args([
+            "--exact",
+            "test_m1_child_process_kill_mid_prepared_tx_recovers_backup",
+        ])
+        .spawn()
+        .unwrap();
+
+    wait_for_file(&root.join("crash_ready"), Duration::from_secs(5));
+    child.kill().unwrap();
+    let _ = child.wait();
+
+    tracker.recover().unwrap();
+    assert!(!tracker.tx_intent_path().exists());
+    assert!(!skills_base.join(".backup.tx_kill").exists());
+    assert!(!skills_base.join(".staging.tx_kill").exists());
+    assert_eq!(compute_directory_sha256(&dest).unwrap(), v1_hash);
+    assert_eq!(tracker.verify_skills().unwrap().intact, 1);
+
+    let _ = std::fs::remove_dir_all(&root);
+}

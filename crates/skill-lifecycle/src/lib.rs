@@ -567,18 +567,29 @@ impl InstalledTracker {
             }
             let actual = compute_directory_sha256(&dest_dir)?;
             if actual != tx.expected_hash {
-                let quarantine = self
-                    .root_dir
-                    .join(".agents")
-                    .join("skills")
-                    .join(format!(".quarantine.{}", tx.tx_id));
-                let _ = std::fs::rename(&dest_dir, &quarantine);
+                let skills_base = self.root_dir.join(".agents").join("skills");
+                let mut quarantine = skills_base.join(format!(".quarantine.{}", tx.tx_id));
+                if std::fs::symlink_metadata(&quarantine).is_ok() {
+                    quarantine = skills_base.join(format!(
+                        ".quarantine.{}.{}",
+                        tx.tx_id,
+                        uuid::Uuid::new_v4()
+                    ));
+                }
+                let rename_note = match std::fs::rename(&dest_dir, &quarantine) {
+                    Ok(()) => format!("quarantined at '{}'", quarantine.display()),
+                    Err(e) => format!(
+                        "quarantine rename to '{}' failed ({})",
+                        quarantine.display(),
+                        e
+                    ),
+                };
                 return Err(LifecycleError::TamperDetected(format!(
-                    "Committed transaction '{}' destination hash mismatch (expected {}, got {}); quarantined at '{}' while preserving journal '{}' and backup.",
+                    "Committed transaction '{}' destination hash mismatch (expected {}, got {}); {} while preserving journal '{}' and backup.",
                     tx.tx_id,
                     tx.expected_hash,
                     actual,
-                    quarantine.display(),
+                    rename_note,
                     tx_path.display()
                 )));
             }
@@ -729,10 +740,12 @@ impl InstalledTracker {
                 s.skill_id == skill.skill_id || (s.source == skill.source && s.name == skill.name)
             });
 
+            validate_relative_skill_path(&skill.installation_path)?;
             if let Some(idx) = existing_idx {
                 let existing = &ledger.installed[idx];
+                let existing_rel = validate_relative_skill_path(&existing.installation_path)?;
                 if !force {
-                    let skill_dir = self.root_dir.join(&existing.installation_path);
+                    let skill_dir = self.root_dir.join(&existing_rel);
                     if skill_dir.exists() {
                         let current_hash = compute_directory_sha256(&skill_dir).map_err(|e| {
                             LifecycleError::TamperDetected(format!(
@@ -821,7 +834,23 @@ impl InstalledTracker {
         let mut missing = 0;
 
         for skill in &ledger.installed {
-            let skill_dir = self.root_dir.join(&skill.installation_path);
+            let validated_rel = match validate_relative_skill_path(&skill.installation_path) {
+                Ok(rel) => rel,
+                Err(e) => {
+                    missing += 1;
+                    details.push(SkillIntegrityStatus {
+                        skill_id: skill.skill_id.clone(),
+                        name: skill.name.clone(),
+                        status: "MISSING_OR_CORRUPT".to_string(),
+                        verified: false,
+                        current_hash: None,
+                        expected_hash: skill.content_hash.clone(),
+                        error: Some(format!("Invalid installation path: {}", e)),
+                    });
+                    continue;
+                }
+            };
+            let skill_dir = self.root_dir.join(&validated_rel);
             let skill_md = skill_dir.join("SKILL.md");
             if !skill_dir.is_dir() || !skill_md.is_file() {
                 missing += 1;
@@ -1033,7 +1062,13 @@ impl InstalledTracker {
                 .to_string()
         };
 
-        if skill_name.contains("..") || skill_name.contains('/') || skill_name.contains('\\') {
+        if skill_name.is_empty()
+            || skill_name == "."
+            || skill_name.contains("..")
+            || skill_name.contains('/')
+            || skill_name.contains('\\')
+            || skill_name.chars().any(|c| c.is_control())
+        {
             return Err(LifecycleError::InvalidPath(format!(
                 "Unsafe resolved skill directory name '{}'.",
                 skill_name
@@ -1718,18 +1753,29 @@ impl InstalledTracker {
             };
             let _ = self.write_tx_intent_unlocked(&committed_tx);
 
+            let mut backup_cleaned = !had_existing_dir || !backup_dir.exists();
             if had_existing_dir && backup_dir.exists() {
-                if let Err(e) = std::fs::remove_dir_all(&backup_dir) {
-                    eprintln!(
-                        "Warning: skill installed and ledger committed, but failed to clean up backup '{}': {}",
-                        backup_dir.display(),
-                        e
-                    );
+                match std::fs::remove_dir_all(&backup_dir) {
+                    Ok(()) => backup_cleaned = true,
+                    Err(e) => {
+                        eprintln!(
+                            "Warning: skill installed and ledger committed, but failed to clean up backup '{}': {}",
+                            backup_dir.display(),
+                            e
+                        );
+                    }
                 }
             }
-            let _ = std::fs::remove_file(self.tx_intent_path());
+            if backup_cleaned {
+                let _ = std::fs::remove_file(self.tx_intent_path());
+            }
 
             Ok(record)
+        })
+        .inspect_err(|_e| {
+            if staging_dir.exists() {
+                let _ = std::fs::remove_dir_all(&staging_dir);
+            }
         })?;
 
         Ok(record)
@@ -3668,6 +3714,103 @@ mod tests {
             std::fs::read_to_string(dest_dir.join("SKILL.md")).unwrap(),
             "# Untracked concurrent dir\n"
         );
+        assert!(tracker.list_skills().unwrap().is_empty());
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[tokio::test]
+    async fn test_invalid_installation_path_and_dot_skill_name_rejected() {
+        let temp_dir =
+            std::env::temp_dir().join(format!("test_path_guards_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&temp_dir).unwrap();
+        let tracker = create_test_tracker(&temp_dir);
+
+        // 1. Tampered installation_path in ledger is rejected by verify_skills & record_installation
+        let bad_skill = InstalledSkill {
+            skill_id: "bad-skill".to_string(),
+            name: "bad-skill".to_string(),
+            version: "1.0.0".to_string(),
+            source: "owner/repo".to_string(),
+            commit_sha: "a".repeat(40),
+            license: "MIT".to_string(),
+            installation_path: "../../outside".to_string(),
+            target_agent: "antigravity".to_string(),
+            content_hash: "0".repeat(64),
+            trust_status: "APPROVED".to_string(),
+            installed_at: Utc::now(),
+            last_verification: Utc::now(),
+            last_tx_id: None,
+        };
+        assert!(matches!(
+            tracker.record_installation(bad_skill.clone(), false),
+            Err(LifecycleError::InvalidPath(_))
+        ));
+
+        tracker
+            .save_ledger(LedgerFile {
+                schema_version: "1.0".to_string(),
+                last_updated: Utc::now(),
+                installed: vec![bad_skill],
+            })
+            .unwrap();
+        let report = tracker.verify_skills().unwrap();
+        assert_eq!(report.missing, 1);
+        assert!(report.details[0]
+            .error
+            .as_deref()
+            .unwrap_or("")
+            .contains("Invalid installation path"));
+
+        // 2. skill_name == "." (repo="owner/.", exact_dir=".") is rejected
+        let opts = InstallOptions {
+            repo: "owner/.".to_string(),
+            skill: ".".to_string(),
+            ..Default::default()
+        };
+        let mut hooks = v2_install_hooks();
+        hooks.tree_fixture = Some(vec![GitTreeItem {
+            path: "SKILL.md".to_string(),
+            item_type: "blob".to_string(),
+            mode: Some("100644".to_string()),
+            size: Some(46),
+            sha: "0".repeat(40),
+        }]);
+        let res = tracker.install_skill_with_hooks(&opts, hooks).await;
+        assert!(
+            matches!(res, Err(LifecycleError::InvalidPath(_))),
+            "Expected InvalidPath for skill_name='.', got: {:?}",
+            res
+        );
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[tokio::test]
+    async fn test_fresh_install_filesystem_replace_failure_cleans_staging_and_journal() {
+        let temp_dir =
+            std::env::temp_dir().join(format!("test_fresh_replace_fail_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&temp_dir).unwrap();
+        let tracker = create_test_tracker(&temp_dir);
+
+        let opts = InstallOptions {
+            repo: "owner/repo".to_string(),
+            skill: "demo".to_string(),
+            ..Default::default()
+        };
+        let mut hooks = v2_install_hooks();
+        hooks.fail_stage = Some(FailStage::FilesystemReplace);
+
+        let err = tracker
+            .install_skill_with_hooks(&opts, hooks)
+            .await
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            LifecycleError::TransactionFailed { ref stage, .. } if stage == "FilesystemReplace"
+        ));
+        assert!(!tracker.tx_intent_path().exists());
+        assert!(!temp_dir.join(".agents/skills/demo").exists());
         assert!(tracker.list_skills().unwrap().is_empty());
 
         let _ = std::fs::remove_dir_all(&temp_dir);
