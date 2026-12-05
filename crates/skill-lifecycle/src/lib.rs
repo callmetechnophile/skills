@@ -3422,10 +3422,11 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&temp_dir);
     }
- 
+
     #[tokio::test]
     async fn test_filesystem_replace_backup_restore_failure_preserves_journal_and_recovers() {
-        let temp_dir = std::env::temp_dir().join(format!("test_replace_rb_fail_{}", uuid::Uuid::new_v4()));
+        let temp_dir =
+            std::env::temp_dir().join(format!("test_replace_rb_fail_{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&temp_dir).unwrap();
         let tracker = create_test_tracker(&temp_dir);
         let v1_hash = seed_existing_v1_skill(&temp_dir, &tracker);
@@ -3439,7 +3440,10 @@ mod tests {
         let mut hooks = v2_install_hooks();
         hooks.fail_stage = Some(FailStage::FilesystemReplaceBackupRestore);
 
-        let err = tracker.install_skill_with_hooks(&opts, hooks).await.unwrap_err();
+        let err = tracker
+            .install_skill_with_hooks(&opts, hooks)
+            .await
+            .unwrap_err();
         assert!(matches!(
             err,
             LifecycleError::TransactionFailed { ref stage, ref message }
