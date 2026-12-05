@@ -14,13 +14,13 @@
 
 | Metric | M0 Baseline (`batch_size=64`, fixed `seq_len=256`) | M2 Bounded (`batch_size=16`, dynamic `seq_len`) | Delta |
 |---|---|---|---|
-| **Peak RSS (`peak_rss_mb`)** | `1,114.54 MB` | **`224.97 MB`** | **`-889.57 MB` (`-79.8%`)** (Budget: `<= 512 MB`) |
-| **Cold Embedding Compute** | `426,758.7 ms` (`426.8 s`) | **`79,412.9 ms` (`79.4 s`)** | **`5.37x` faster** |
-| **Batch Throughput** | `7.60 texts/s` | **`40.82 texts/s`** | **`+437%`** |
+| **Peak RSS (`peak_rss_mb`)** | `1,114.54 MB` | **`173.21 MB`** | **`-941.33 MB` (`-84.5%`)** (Budget: `<= 512 MB`) |
+| **Cold Embedding Compute** | `426,758.7 ms` (`426.8 s`) | **`73,829.5 ms` (`73.8 s`)** | **`5.78x` faster** |
+| **Batch Throughput** | `7.60 texts/s` | **`43.91 texts/s`** | **`+478%`** |
 | **SQLite DB Size** | `10,842,112 bytes` | `9,523,200 bytes` | `-1,318,912 bytes` |
-| **RSS After Model Load** | `171.81 MB` | `171.95 MB` | `+0.14 MB` (parity) |
-| **Cold Single Query** | `132.70 ms` | `7.56 ms` | `-125.14 ms` (`17.55x` faster) |
-| **Warm Single Query P50** | `123.04 ms` | `5.74 ms` | `-117.30 ms` (`21.44x` faster) |
+| **RSS After Model Load** | `171.81 MB` | `171.77 MB` | `-0.04 MB` (parity) |
+| **Cold Single Query** | `132.70 ms` | `6.73 ms` | `-125.97 ms` (`19.72x` faster) |
+| **Warm Single Query P50** | `123.04 ms` | `5.78 ms` | `-117.26 ms` (`21.29x` faster) |
 
 Evidence files:
 - M0 Baseline: `docs/release/v0.5/evidence/m0-cold-onnx-baseline.json`

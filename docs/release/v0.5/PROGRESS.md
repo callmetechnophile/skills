@@ -153,6 +153,22 @@
 
 ---
 
+## Iteration 9 — Final V0.5 Hardening, Swarm Audit & Remediation (`2026-12-05`)
+
+- **Task:** `V0.5-FINAL-REMEDIATION`
+- **Status:** **PASS (local gates & benchmark/eval reproduction)**
+- **Swarm Audits Completed:** `LIFECYCLE_FINAL_AUDIT.md`, `RETRIEVAL_FINAL_AUDIT.md`, `INDEXING_FINAL_AUDIT.md`, `CI_FINAL_AUDIT.md`, `INDEPENDENT_FINAL_REVIEW.md`, `FINAL_REMEDIATION_AUDIT.md`, `FINAL_VALIDATION_REPORT.md`.
+- **Remediation Commits:**
+  - `78116ed8`: Fix P0 `FailStage::FilesystemReplaceBackupRestore` in `replace_res`.
+  - `e27c337a`: Fix P1 same-hash reinstall `tx_id` disambiguation & Stage 8 TOCTOU destination re-validation.
+  - `2682f9f2`: Fix P2 `staging_dir` error cleanup, `Committed` journal preservation on backup cleanup failure, `installation_path`/`skill_name == "."` guards, collision-safe quarantine, and child-process `kill()` crash-point test.
+  - `d039e3e1`: Fix P1/P2 `search_catalogue` cache read & `embed_batch` fallback diagnostics, `content_sha256` validation, WordPiece `MAX_WORD_CHARS = 200` cap, `m2-comparison.md` M0 single-query latency reconciliation, and `review_protocol.md` typo.
+- **Reproduced Evidence:**
+  - `m2-cold-onnx-bounded.json`: `173.21 MB` peak RSS, `73.83 s` cold compute, `43.91 texts/s`.
+  - `m3-retrieval-eval.json`: `eval` `neural_only` `MRR@10=0.735`, `Rec@10=0.874`, `nDCG@10=0.742` (`V0.5-AC-08` remains `NOT VERIFIED`).
+
+---
+
 ## Iteration 8 — P1 Durability & P2 Cache-Diagnostics Fixes (`2026-12-05`)
 
 - **Task:** `V0.5-P1-DURABILITY-FIXES`
@@ -174,3 +190,19 @@
   - `cargo test -p skill-ranking --features onnx`: `9` passed, `0` failed, `2` ignored; `-- test_dynamic_seq_len_batch_matches_single_embedding --ignored`: `1` passed
   - `cargo test -p router-cli --features onnx --test offline_onnx_integration`: `1` passed, `1` ignored; `-- --ignored`: `1` passed
   - `npm run test:legacy-archive` (`Node v22.22.3`): `33/33` passed
+
+---
+
+## Iteration 9 — Final V0.5 Hardening, Swarm Audit & Remediation (`2026-12-05`)
+
+- **Task:** `V0.5-FINAL-REMEDIATION`
+- **Status:** **PASS (local gates & benchmark/eval reproduction)**
+- **Swarm Audits Completed:** `LIFECYCLE_FINAL_AUDIT.md`, `RETRIEVAL_FINAL_AUDIT.md`, `INDEXING_FINAL_AUDIT.md`, `CI_FINAL_AUDIT.md`, `INDEPENDENT_FINAL_REVIEW.md`, `FINAL_REMEDIATION_AUDIT.md`, `FINAL_VALIDATION_REPORT.md`.
+- **Remediation Commits:**
+  - `78116ed8`: Fix P0 `FailStage::FilesystemReplaceBackupRestore` in `replace_res`.
+  - `e27c337a`: Fix P1 same-hash reinstall `tx_id` disambiguation & Stage 8 TOCTOU destination re-validation.
+  - `2682f9f2`: Fix P2 `staging_dir` error cleanup, `Committed` journal preservation on backup cleanup failure, `installation_path`/`skill_name == "."` guards, collision-safe quarantine, and child-process `kill()` crash-point test.
+  - `d039e3e1`: Fix P1/P2 `search_catalogue` cache read & `embed_batch` fallback diagnostics, `content_sha256` validation, WordPiece `MAX_WORD_CHARS = 200` cap, `m2-comparison.md` M0 single-query latency reconciliation, and `review_protocol.md` typo.
+- **Reproduced Evidence:**
+  - `m2-cold-onnx-bounded.json`: `173.21 MB` peak RSS, `73.83 s` cold compute, `43.91 texts/s`.
+  - `m3-retrieval-eval.json`: `eval` `neural_only` `MRR@10=0.735`, `Rec@10=0.874`, `nDCG@10=0.742` (`V0.5-AC-08` remains `NOT VERIFIED`).
