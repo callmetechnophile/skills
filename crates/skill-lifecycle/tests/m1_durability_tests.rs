@@ -245,3 +245,81 @@ fn test_m1_crash_recovery_prepared_and_committed_and_idempotent() {
 
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn test_m1_committed_recovery_rejects_missing_and_non_dir_and_hash_mismatch_preserving_backup() {
+    let root = std::env::temp_dir().join(format!("sr_m1_committed_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let skills_base = root.join(".agents/skills");
+    std::fs::create_dir_all(&skills_base).unwrap();
+
+    let tracker = InstalledTracker::new(&root);
+
+    // Seed backup with the valid committed directory content & record it in ledger
+    let backup = skills_base.join(".backup.tx_comm");
+    std::fs::create_dir_all(&backup).unwrap();
+    std::fs::write(backup.join("SKILL.md"), "---\nname: comm\n---\n# Valid\n").unwrap();
+    let expected_hash = compute_directory_sha256(&backup).unwrap();
+    tracker
+        .record_installation(dummy_skill("comm", &expected_hash), false)
+        .unwrap();
+
+    let write_committed_tx = || {
+        std::fs::write(
+            tracker.tx_intent_path(),
+            serde_json::json!({
+                "tx_id": "tx_comm",
+                "stage": "Committed",
+                "skill_id": "comm",
+                "dest_rel_dir": ".agents/skills/comm",
+                "staging_rel_dir": ".agents/skills/.staging.tx_comm",
+                "backup_rel_dir": ".agents/skills/.backup.tx_comm",
+                "had_existing_dir": true,
+                "expected_hash": expected_hash
+            })
+            .to_string(),
+        )
+        .unwrap();
+    };
+
+    let dest = skills_base.join("comm");
+
+    // 1. Missing destination -> must fail and preserve journal + backup
+    write_committed_tx();
+    let err_missing = tracker.recover().unwrap_err();
+    assert!(matches!(err_missing, LifecycleError::TamperDetected(_)));
+    assert!(tracker.tx_intent_path().exists());
+    assert!(backup.is_dir());
+
+    // 2. Regular file at destination -> must fail and preserve journal + backup
+    std::fs::write(&dest, b"not-a-directory").unwrap();
+    let err_file = tracker.recover().unwrap_err();
+    assert!(matches!(err_file, LifecycleError::TamperDetected(_)));
+    assert!(tracker.tx_intent_path().exists());
+    assert!(backup.is_dir());
+    std::fs::remove_file(&dest).unwrap();
+
+    // 3. Mismatching destination hash -> must quarantine, fail, and preserve journal + backup
+    std::fs::create_dir_all(&dest).unwrap();
+    std::fs::write(dest.join("SKILL.md"), "# Tampered\n").unwrap();
+    let err_mismatch = tracker.recover().unwrap_err();
+    assert!(matches!(err_mismatch, LifecycleError::TamperDetected(_)));
+    assert!(tracker.tx_intent_path().exists());
+    assert!(backup.is_dir());
+    assert!(skills_base.join(".quarantine.tx_comm").is_dir());
+
+    // 4. Restore correct destination from backup -> recover() verifies hash and cleans up
+    std::fs::create_dir_all(&dest).unwrap();
+    std::fs::copy(backup.join("SKILL.md"), dest.join("SKILL.md")).unwrap();
+    tracker.recover().unwrap();
+    assert!(!tracker.tx_intent_path().exists());
+    assert!(!backup.exists());
+    assert_eq!(compute_directory_sha256(&dest).unwrap(), expected_hash);
+    assert_eq!(tracker.verify_skills().unwrap().intact, 1);
+
+    // 5. Idempotent follow-up recover()
+    tracker.recover().unwrap();
+    assert_eq!(tracker.verify_skills().unwrap().intact, 1);
+
+    let _ = std::fs::remove_dir_all(&root);
+}

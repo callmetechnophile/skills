@@ -401,6 +401,8 @@ impl SkillRouter {
         #[allow(unused_mut)]
         let mut provider_box: Option<Box<dyn EmbeddingProvider>> = None;
         let mut neural_fallback_reason: Option<String> = None;
+        #[allow(unused_mut)]
+        let mut cache_warnings: Vec<String> = Vec::new();
 
         if opts.use_neural {
             let model_dir = opts
@@ -445,7 +447,11 @@ impl SkillRouter {
                                         });
                                     }
                                     if !chunk_persist.is_empty() {
-                                        let _ = store.upsert_embeddings_batch(&chunk_persist);
+                                        persist_embedding_chunk_best_effort(
+                                            &mut store,
+                                            &chunk_persist,
+                                            &mut cache_warnings,
+                                        );
                                     }
                                 }
                             }
@@ -508,7 +514,28 @@ impl SkillRouter {
             fallback_used: resp.fallback_used,
             fallback_reason: resp.fallback_reason,
             results: resp.ranked,
+            cache_warnings,
         })
+    }
+}
+
+/// Persists a chunk of computed embeddings to the SQLite cache on a best-effort basis.
+/// Search results continue using the in-memory embeddings even if cache persistence fails,
+/// and any failure is logged via `tracing::warn!` and surfaced in `warnings`.
+#[cfg_attr(not(feature = "onnx"), allow(dead_code))]
+fn persist_embedding_chunk_best_effort(
+    store: &mut SqliteCatalogueStore,
+    chunk: &[skill_registry::StoredEmbedding],
+    warnings: &mut Vec<String>,
+) {
+    if let Err(err) = store.upsert_embeddings_batch(chunk) {
+        let msg = format!(
+            "Best-effort embedding cache persistence failed ({} items): {}",
+            chunk.len(),
+            err
+        );
+        tracing::warn!("{}", msg);
+        warnings.push(msg);
     }
 }
 
@@ -549,6 +576,9 @@ pub struct EnterpriseSearchResult {
     pub fallback_used: bool,
     pub fallback_reason: Option<String>,
     pub results: Vec<RankedSkill>,
+    /// Best-effort SQLite embedding cache write warnings (in-memory search still succeeds).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cache_warnings: Vec<String>,
 }
 
 #[cfg(test)]
@@ -703,6 +733,40 @@ mod tests {
             route_res
         );
 
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_best_effort_embedding_persistence_records_diagnostic_warning() {
+        let temp_dir =
+            std::env::temp_dir().join(format!("test_emb_persist_warn_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&temp_dir).unwrap();
+        let db_path = temp_dir.join("readonly_cache.db");
+        let mut store = SqliteCatalogueStore::open(&db_path).unwrap();
+        let mut perms = std::fs::metadata(&db_path).unwrap().permissions();
+        perms.set_readonly(true);
+        std::fs::set_permissions(&db_path, perms).unwrap();
+        let chunk = vec![skill_registry::StoredEmbedding {
+            skill_id: "demo-skill".to_string(),
+            model_id: "all-MiniLM-L6-v2".to_string(),
+            dims: 3,
+            vector: vec![0.1, 0.2, 0.3],
+            content_sha256: "abc".to_string(),
+        }];
+        let mut warnings = Vec::new();
+        persist_embedding_chunk_best_effort(&mut store, &chunk, &mut warnings);
+
+        assert_eq!(warnings.len(), 1);
+        assert!(
+            warnings[0].contains("Best-effort embedding cache persistence failed (1 items)"),
+            "Unexpected warning text: {}",
+            warnings[0]
+        );
+
+        let mut rw_perms = std::fs::metadata(&db_path).unwrap().permissions();
+        #[allow(clippy::permissions_set_readonly_false)]
+        rw_perms.set_readonly(false);
+        let _ = std::fs::set_permissions(&db_path, rw_perms);
         let _ = std::fs::remove_dir_all(&temp_dir);
     }
 }

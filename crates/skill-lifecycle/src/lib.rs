@@ -184,6 +184,8 @@ impl Default for InstallLimits {
 enum FailStage {
     FilesystemReplace,
     LedgerCommit,
+    RollbackDestRemove,
+    RollbackBackupRestore,
 }
 
 #[cfg(test)]
@@ -532,31 +534,47 @@ impl InstalledTracker {
             .any(|s| s.skill_id == tx.skill_id && s.content_hash == tx.expected_hash);
 
         if tx.stage == TxStage::Committed || committed_in_ledger {
-            if dest_dir.is_dir() {
-                let actual = compute_directory_sha256(&dest_dir)?;
-                if actual != tx.expected_hash {
-                    let quarantine = self
-                        .root_dir
-                        .join(".agents")
-                        .join("skills")
-                        .join(format!(".quarantine.{}", tx.tx_id));
-                    let _ = std::fs::rename(&dest_dir, &quarantine);
-                    return Err(LifecycleError::TamperDetected(format!(
-                        "Committed transaction '{}' destination hash mismatch (expected {}, got {}); quarantined at '{}'.",
-                        tx.tx_id,
-                        tx.expected_hash,
-                        actual,
-                        quarantine.display()
-                    )));
-                }
+            let meta = std::fs::symlink_metadata(&dest_dir).map_err(|e| {
+                LifecycleError::TamperDetected(format!(
+                    "Committed transaction '{}' destination '{}' is missing or inaccessible ({}); preserving journal '{}' and backup for recovery.",
+                    tx.tx_id,
+                    dest_dir.display(),
+                    e,
+                    tx_path.display()
+                ))
+            })?;
+            if !meta.file_type().is_dir() {
+                return Err(LifecycleError::TamperDetected(format!(
+                    "Committed transaction '{}' destination '{}' is not a directory; preserving journal '{}' and backup for recovery.",
+                    tx.tx_id,
+                    dest_dir.display(),
+                    tx_path.display()
+                )));
+            }
+            let actual = compute_directory_sha256(&dest_dir)?;
+            if actual != tx.expected_hash {
+                let quarantine = self
+                    .root_dir
+                    .join(".agents")
+                    .join("skills")
+                    .join(format!(".quarantine.{}", tx.tx_id));
+                let _ = std::fs::rename(&dest_dir, &quarantine);
+                return Err(LifecycleError::TamperDetected(format!(
+                    "Committed transaction '{}' destination hash mismatch (expected {}, got {}); quarantined at '{}' while preserving journal '{}' and backup.",
+                    tx.tx_id,
+                    tx.expected_hash,
+                    actual,
+                    quarantine.display(),
+                    tx_path.display()
+                )));
             }
             if backup_dir.exists() {
-                let _ = std::fs::remove_dir_all(&backup_dir);
+                std::fs::remove_dir_all(&backup_dir)?;
             }
             if staging_dir.exists() {
-                let _ = std::fs::remove_dir_all(&staging_dir);
+                std::fs::remove_dir_all(&staging_dir)?;
             }
-            let _ = std::fs::remove_file(&tx_path);
+            std::fs::remove_file(&tx_path)?;
             return Ok(());
         }
 
@@ -1442,7 +1460,12 @@ impl InstalledTracker {
             }
 
             #[cfg(test)]
-            let ledger_res = if hooks.fail_stage == Some(FailStage::LedgerCommit) {
+            let ledger_res = if matches!(
+                hooks.fail_stage,
+                Some(FailStage::LedgerCommit)
+                    | Some(FailStage::RollbackDestRemove)
+                    | Some(FailStage::RollbackBackupRestore)
+            ) {
                 Err(LifecycleError::Io(std::io::Error::other(
                     "Injected LedgerCommit failure",
                 )))
@@ -1460,23 +1483,81 @@ impl InstalledTracker {
 
             if let Err(e) = ledger_res {
                 let mut rollback_notes = Vec::new();
-                if let Err(rm_err) = std::fs::remove_dir_all(&dest_abs_dir) {
-                    rollback_notes.push(format!("destination removal error: {}", rm_err));
-                }
+                #[cfg(test)]
+                let rm_res = if hooks.fail_stage == Some(FailStage::RollbackDestRemove) {
+                    Err(std::io::Error::other("Injected RollbackDestRemove failure"))
+                } else if dest_abs_dir.exists() || dest_abs_dir.symlink_metadata().is_ok() {
+                    std::fs::remove_dir_all(&dest_abs_dir)
+                } else {
+                    Ok(())
+                };
+                #[cfg(not(test))]
+                let rm_res = if dest_abs_dir.exists() || dest_abs_dir.symlink_metadata().is_ok() {
+                    std::fs::remove_dir_all(&dest_abs_dir)
+                } else {
+                    Ok(())
+                };
+
+                let dest_removed_ok = match rm_res {
+                    Ok(()) => true,
+                    Err(rm_err) => {
+                        rollback_notes.push(format!("destination removal error: {}", rm_err));
+                        false
+                    }
+                };
+
                 if had_existing_dir && backup_dir.exists() {
-                    if let Err(rb_err) = std::fs::rename(&backup_dir, &dest_abs_dir) {
-                        rollback_notes.push(format!("backup restore error: {}", rb_err));
+                    if dest_removed_ok {
+                        #[cfg(test)]
+                        let rb_res = if hooks.fail_stage == Some(FailStage::RollbackBackupRestore) {
+                            Err(std::io::Error::other(
+                                "Injected RollbackBackupRestore failure",
+                            ))
+                        } else {
+                            std::fs::rename(&backup_dir, &dest_abs_dir)
+                        };
+                        #[cfg(not(test))]
+                        let rb_res = std::fs::rename(&backup_dir, &dest_abs_dir);
+
+                        if let Err(rb_err) = rb_res {
+                            rollback_notes.push(format!("backup restore error: {}", rb_err));
+                        }
+                    } else {
+                        rollback_notes.push(
+                            "backup restore skipped because destination removal failed".to_string(),
+                        );
                     }
                 }
-                let _ = std::fs::remove_file(self.tx_intent_path());
-                let status_note = if rollback_notes.is_empty() {
-                    "filesystem rolled back".to_string()
+
+                // Verify resulting filesystem state before deciding whether to remove journal
+                let fs_state_consistent = if had_existing_dir {
+                    dest_abs_dir.is_dir() && !backup_dir.exists()
                 } else {
-                    format!("rollback errors: {}", rollback_notes.join("; "))
+                    !dest_abs_dir.exists()
                 };
+                if !fs_state_consistent && rollback_notes.is_empty() {
+                    rollback_notes.push(
+                        "post-rollback filesystem verification failed".to_string(),
+                    );
+                }
+
+                if rollback_notes.is_empty() {
+                    let _ = std::fs::remove_file(self.tx_intent_path());
+                    return Err(LifecycleError::TransactionFailed {
+                        stage: "LedgerCommit".to_string(),
+                        message: format!("Ledger commit failed (filesystem rolled back): {}", e),
+                    });
+                }
+
                 return Err(LifecycleError::TransactionFailed {
-                    stage: "LedgerCommit".to_string(),
-                    message: format!("Ledger commit failed ({}): {}", status_note, e),
+                    stage: "LedgerCommitRollbackIncomplete".to_string(),
+                    message: format!(
+                        "Ledger commit failed ({}) and filesystem rollback was incomplete ({}); recovery required for tx '{}' using preserved journal '{}'",
+                        e,
+                        rollback_notes.join("; "),
+                        tx_id,
+                        self.tx_intent_path().display()
+                    ),
                 });
             }
 
@@ -3048,6 +3129,178 @@ mod tests {
         );
         assert_eq!(installed.skill_id, "owner/repo:skills/demo");
         assert!(!tracker.tx_intent_path().exists());
+        assert_eq!(tracker.verify_skills().unwrap().intact, 1);
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    fn seed_existing_v1_skill(temp_dir: &Path, tracker: &InstalledTracker) -> String {
+        let dest = temp_dir.join(".agents/skills/demo");
+        std::fs::create_dir_all(&dest).unwrap();
+        let v1_content = "---\nname: demo\nversion: 1.0.0\n---\n# V1 Demo\n";
+        std::fs::write(dest.join("SKILL.md"), v1_content).unwrap();
+        let v1_hash = compute_directory_sha256(&dest).unwrap();
+        let rec = InstalledSkill {
+            skill_id: "owner/repo:skills/demo".to_string(),
+            name: "demo".to_string(),
+            version: "1.0.0".to_string(),
+            source: "owner/repo".to_string(),
+            commit_sha: "b".repeat(40),
+            license: "MIT".to_string(),
+            installation_path: ".agents/skills/demo".to_string(),
+            target_agent: "antigravity".to_string(),
+            content_hash: v1_hash.clone(),
+            trust_status: "APPROVED".to_string(),
+            installed_at: Utc::now(),
+            last_verification: Utc::now(),
+        };
+        tracker.record_installation(rec, false).unwrap();
+        v1_hash
+    }
+
+    fn v2_install_hooks() -> TestInstallHooks {
+        TestInstallHooks {
+            commit_sha_fixture: Some("a".repeat(40)),
+            tree_fixture: Some(vec![GitTreeItem {
+                path: "skills/demo/SKILL.md".to_string(),
+                item_type: "blob".to_string(),
+                mode: Some("100644".to_string()),
+                size: Some(46),
+                sha: "0".repeat(40),
+            }]),
+            files_fixture: Some(vec![(
+                "SKILL.md".to_string(),
+                "---\nname: demo\nversion: 2.0.0\n---\n# V2 Demo\n".to_string(),
+            )]),
+            ..Default::default()
+        }
+    }
+
+    #[tokio::test]
+    async fn test_successful_rollback_after_ledger_commit_failure_removes_journal() {
+        let temp_dir = std::env::temp_dir().join(format!("test_rb_ok_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&temp_dir).unwrap();
+        let tracker = create_test_tracker(&temp_dir);
+        let v1_hash = seed_existing_v1_skill(&temp_dir, &tracker);
+
+        let opts = InstallOptions {
+            repo: "owner/repo".to_string(),
+            skill: "demo".to_string(),
+            ..Default::default()
+        };
+        let mut hooks = v2_install_hooks();
+        hooks.fail_stage = Some(FailStage::LedgerCommit);
+
+        let err = tracker
+            .install_skill_with_hooks(&opts, hooks)
+            .await
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            LifecycleError::TransactionFailed { ref stage, .. } if stage == "LedgerCommit"
+        ));
+        assert!(!tracker.tx_intent_path().exists());
+        let dest = temp_dir.join(".agents/skills/demo");
+        assert_eq!(compute_directory_sha256(&dest).unwrap(), v1_hash);
+        assert_eq!(tracker.verify_skills().unwrap().intact, 1);
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[tokio::test]
+    async fn test_incomplete_rollback_on_dest_remove_failure_preserves_journal_and_recovers() {
+        let temp_dir =
+            std::env::temp_dir().join(format!("test_rb_rm_fail_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&temp_dir).unwrap();
+        let tracker = create_test_tracker(&temp_dir);
+        let v1_hash = seed_existing_v1_skill(&temp_dir, &tracker);
+
+        let opts = InstallOptions {
+            repo: "owner/repo".to_string(),
+            skill: "demo".to_string(),
+            ..Default::default()
+        };
+        let mut hooks = v2_install_hooks();
+        hooks.fail_stage = Some(FailStage::RollbackDestRemove);
+
+        let err = tracker
+            .install_skill_with_hooks(&opts, hooks)
+            .await
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            LifecycleError::TransactionFailed { ref stage, ref message }
+                if stage == "LedgerCommitRollbackIncomplete"
+                && message.contains("recovery required")
+                && message.contains(".skill-router-tx.json")
+        ));
+
+        // Journal and backup must both be preserved
+        assert!(tracker.tx_intent_path().exists());
+        let pending: PendingTx =
+            serde_json::from_str(&std::fs::read_to_string(tracker.tx_intent_path()).unwrap())
+                .unwrap();
+        assert_eq!(pending.stage, TxStage::Prepared);
+        let backup_dir = temp_dir.join(&pending.backup_rel_dir);
+        assert!(backup_dir.is_dir());
+        assert_eq!(compute_directory_sha256(&backup_dir).unwrap(), v1_hash);
+
+        // Once underlying filesystem obstacle is gone, recover() restores V1 and cleans journal
+        tracker.recover().unwrap();
+        assert!(!tracker.tx_intent_path().exists());
+        assert!(!backup_dir.exists());
+        assert_eq!(
+            compute_directory_sha256(&temp_dir.join(".agents/skills/demo")).unwrap(),
+            v1_hash
+        );
+        assert_eq!(tracker.verify_skills().unwrap().intact, 1);
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[tokio::test]
+    async fn test_incomplete_rollback_on_backup_restore_failure_preserves_journal_and_recovers() {
+        let temp_dir =
+            std::env::temp_dir().join(format!("test_rb_bk_fail_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&temp_dir).unwrap();
+        let tracker = create_test_tracker(&temp_dir);
+        let v1_hash = seed_existing_v1_skill(&temp_dir, &tracker);
+
+        let opts = InstallOptions {
+            repo: "owner/repo".to_string(),
+            skill: "demo".to_string(),
+            ..Default::default()
+        };
+        let mut hooks = v2_install_hooks();
+        hooks.fail_stage = Some(FailStage::RollbackBackupRestore);
+
+        let err = tracker
+            .install_skill_with_hooks(&opts, hooks)
+            .await
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            LifecycleError::TransactionFailed { ref stage, ref message }
+                if stage == "LedgerCommitRollbackIncomplete"
+                && message.contains("recovery required")
+        ));
+
+        // Destination was removed, backup still holds V1, and journal is preserved
+        let dest_dir = temp_dir.join(".agents/skills/demo");
+        assert!(!dest_dir.exists());
+        assert!(tracker.tx_intent_path().exists());
+        let pending: PendingTx =
+            serde_json::from_str(&std::fs::read_to_string(tracker.tx_intent_path()).unwrap())
+                .unwrap();
+        let backup_dir = temp_dir.join(&pending.backup_rel_dir);
+        assert!(backup_dir.is_dir());
+        assert_eq!(compute_directory_sha256(&backup_dir).unwrap(), v1_hash);
+
+        // Subsequent recover() completes backup restoration and cleans journal
+        tracker.recover().unwrap();
+        assert!(!tracker.tx_intent_path().exists());
+        assert!(!backup_dir.exists());
+        assert_eq!(compute_directory_sha256(&dest_dir).unwrap(), v1_hash);
         assert_eq!(tracker.verify_skills().unwrap().intact, 1);
 
         let _ = std::fs::remove_dir_all(&temp_dir);

@@ -150,3 +150,27 @@
   - `cargo test -p skill-ranking --features onnx`: `9` passed, `0` failed, `2` ignored; `test_dynamic_seq_len_batch_matches_single_embedding --ignored`: `1` passed
   - `cargo test -p router-cli --features onnx --test offline_onnx_integration`: `1` passed, `1` ignored; `-- --ignored`: `1` passed
   - `npm run test:legacy-archive` (`Node v22.22.3`): `33/33` passed
+
+---
+
+## Iteration 8 — P1 Durability & P2 Cache-Diagnostics Fixes (`2026-12-05`)
+
+- **Task:** `V0.5-P1-DURABILITY-FIXES`
+- **Status:** **PASS**
+- **Root Causes & Fixes:**
+  1. **P1 — Incomplete rollback journal preservation** (`crates/skill-lifecycle/src/lib.rs`, Stage 8 `LedgerCommit` error path): Previously deleted `.skill-router-tx.json` unconditionally even when destination removal or backup restoration failed. Now tracks each rollback step (`RollbackDestRemove`, `RollbackBackupRestore`), verifies post-rollback filesystem state, deletes `.skill-router-tx.json` only after complete rollback, and otherwise preserves the `Prepared` journal and backup/staging data while returning `LifecycleError::TransactionFailed { stage: "LedgerCommitRollbackIncomplete", ... }` with `tx_id` and journal path.
+  2. **P1 — Incomplete committed transaction recovery** (`crates/skill-lifecycle/src/lib.rs`, `recover_pending_transactions_unlocked`): Previously skipped destination hash verification when `dest_dir` was missing or not a directory, deleting backup/staging/journal and returning `Ok(())`. Now requires `dest_dir` to exist as a directory (`symlink_metadata` + `file_type().is_dir()`) and match `expected_hash` before cleaning up backup, staging, and `.skill-router-tx.json`; missing, non-directory, or hash-mismatched destinations return `LifecycleError::TamperDetected` and preserve the journal and backup.
+  3. **P2 — Best-effort embedding persistence diagnostics** (`crates/router-core/src/lib.rs`, `search_catalogue` / `persist_embedding_chunk_best_effort`): Replaced silent `let _ = store.upsert_embeddings_batch(&chunk_persist)` with structured `tracing::warn!` logging and `EnterpriseSearchResult.cache_warnings` while keeping in-memory search functional.
+- **New Regression Tests:**
+  - `skill-lifecycle::tests::test_successful_rollback_after_ledger_commit_failure_removes_journal`
+  - `skill-lifecycle::tests::test_incomplete_rollback_on_dest_remove_failure_preserves_journal_and_recovers`
+  - `skill-lifecycle::tests::test_incomplete_rollback_on_backup_restore_failure_preserves_journal_and_recovers`
+  - `m1_durability_tests::test_m1_committed_recovery_rejects_missing_and_non_dir_and_hash_mismatch_preserving_backup`
+  - `router_core::tests::test_best_effort_embedding_persistence_records_diagnostic_warning`
+- **Local Validation (post-fix):**
+  - `cargo fmt --all -- --check`: PASS
+  - `cargo clippy --workspace --all-targets --all-features -- -D warnings`: PASS
+  - `cargo test --workspace`: `69` passed (`17` `skill-lifecycle` unit + `1` `m0_concurrency_repro` + `4` `m1_durability_tests` + `6` `router-core` + `41` across remaining crates), `0` failed, `1` ignored
+  - `cargo test -p skill-ranking --features onnx`: `9` passed, `0` failed, `2` ignored; `-- test_dynamic_seq_len_batch_matches_single_embedding --ignored`: `1` passed
+  - `cargo test -p router-cli --features onnx --test offline_onnx_integration`: `1` passed, `1` ignored; `-- --ignored`: `1` passed
+  - `npm run test:legacy-archive` (`Node v22.22.3`): `33/33` passed
