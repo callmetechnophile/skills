@@ -4,6 +4,14 @@ version.workspace = true
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation.workspace = true
+rust-version.workspace = true
+description = "CLI binary (skill-router) for Automatic Agent Skill Router"
+keywords = ["ai-agents", "cli", "skill-router", "sqlite"]
+categories = ["command-line-utilities", "development-tools"]
+readme = "../../README.md"
 
 [features]
 default = []

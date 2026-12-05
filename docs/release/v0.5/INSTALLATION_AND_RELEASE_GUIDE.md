@@ -1,0 +1,111 @@
+# Skill Router — Installation and Release Guide (V0.5-rc)
+
+> **Release Status:** Engineering milestones M0–M3 and post-merge hardening are merged on `main`, and workspace metadata is staged at `0.5.0-rc.1`. **`v0.5.0` is NOT yet tagged or published** (`git tag -l` contains only `v0.2.0`) because `V0.5-AC-08` (independent multi-reviewer blinded human annotation) remains `NOT VERIFIED`.
+
+---
+
+## 1. Source Installation
+
+### Prerequisites
+- **Rust Toolchain:** `stable` (`rust-version = "1.88"`, Edition `2021`, with `cargo`, `rustfmt`, and `clippy` per `rust-toolchain.toml`).
+- **Git**
+- **C Compiler Toolchain:** Required to compile bundled SQLite3 (`rusqlite` with `features = ["bundled"]`). No system SQLite installation is needed.
+- **Windows Toolchain Requirement:** On Windows, the default `x86_64-pc-windows-msvc` target requires **Visual Studio C++ Build Tools** (`link.exe`). Alternatively, install and use the GNU target toolchain (`+stable-x86_64-pc-windows-gnu`), e.g.:
+  ```powershell
+  cargo +stable-x86_64-pc-windows-gnu build --release -p router-cli
+  ```
+
+### Install from Local Checkout or Git
+```bash
+# From a local clone
+git clone https://github.com/callmetechnophile/skills.git
+cd skills
+cargo install --path crates/router-cli
+
+# Or directly from GitHub
+cargo install --git https://github.com/callmetechnophile/skills.git --package router-cli
+```
+
+On Windows without MSVC `link.exe`:
+```powershell
+cargo +stable-x86_64-pc-windows-gnu install --path crates/router-cli
+```
+
+---
+
+## 2. Planned GitHub Release Binary Distribution
+
+`.github/workflows/release.yml` defines the automated release workflow (`workflow_dispatch` or `tags: ["v*"]`) to build `skill-router` release archives for:
+- `x86_64-unknown-linux-gnu`
+- `aarch64-apple-darwin`
+- `x86_64-apple-darwin`
+- `x86_64-pc-windows-msvc`
+
+Each archive packages the `skill-router` binary together with `LICENSE` and `README.md`, and the workflow generates `SHA256SUMS.txt`. Once a release tag is published, verify downloaded archives before extracting:
+```bash
+# Linux / macOS
+sha256sum -c SHA256SUMS.txt
+
+# Windows PowerShell
+Get-FileHash .\skill-router-*.zip -Algorithm SHA256
+```
+
+*(Note: No `v0.5.0` binary release is published yet; `v0.5.0` remains untagged pending `V0.5-AC-08`.)*
+
+---
+
+## 3. Native ONNX Runtime & Local Model Staging Policy
+
+Optional neural retrieval (`--features onnx`) uses `ort` (`load-dynamic`, CPU execution) and **never auto-downloads or bundles `.onnx` model weights** inside crates or release binaries.
+
+1. **Provision ONNX Runtime Shared Library:**
+   Set `ORT_DYLIB_PATH` to your platform's shared library (`libonnxruntime.so`, `libonnxruntime.dylib`, or `onnxruntime.dll`). CI pins `onnxruntime==1.24.4` on Linux (`linux-strict-offline-onnx` in `.github/workflows/test.yml`).
+   ```bash
+   export ORT_DYLIB_PATH=/path/to/libonnxruntime.so
+   # Windows PowerShell:
+   # $env:ORT_DYLIB_PATH = "C:\path\to\onnxruntime.dll"
+   ```
+2. **Build with ONNX Feature:**
+   ```bash
+   cargo build --release -p router-cli --features onnx
+   ```
+3. **Explicitly Stage & SHA-256-Verify the Pinned Model:**
+   Default model: `sentence-transformers/all-MiniLM-L6-v2` (revision `1110a243fdf4706b3f48f1d95db1a4f5529b4d41`, `Apache-2.0`, `model.onnx` SHA-256 `6fd5d72fe4589f189f8ebc006442dbb529bb7ce38f8082112682524616046452`).
+   ```bash
+   ./target/release/skill-router model-install \
+     --model-file ./model.onnx \
+     --vocab-file ./vocab.txt \
+     --sha256 6fd5d72fe4589f189f8ebc006442dbb529bb7ce38f8082112682524616046452 \
+     --revision 1110a243fdf4706b3f48f1d95db1a4f5529b4d41 \
+     --license Apache-2.0
+
+   ./target/release/skill-router model-verify
+   ```
+
+---
+
+## 4. Offline Operation & Deterministic Fallback
+
+- **Strict Offline Mode:** Pass `--no-network` to any `skill-router` command to disable all upstream GitHub/HTTP requests.
+- **Deterministic BM25 Fallback:** If `--features onnx` is not compiled, `ORT_DYLIB_PATH` is unset/missing, or the local model fails SHA-256/manifest verification, `HybridRetrievalBackend` deterministically falls back to SQLite FTS5 + BM25 lexical ranking (`fallback_used = true`, `fallback_reason` recorded in JSON output).
+
+---
+
+## 5. Upgrade and Rollback Guidance
+
+- **State Files:** Installed skills live under `.agents/skills/<skill>/`, tracked by `.installed-skills.json`. Mutations are serialized by `<ledger>.lock` (`fd-lock`, `10 s` default timeout, overridable via `SKILL_ROUTER_LOCK_TIMEOUT_MS`) and journaled in `.skill-router-tx.json` (`Prepared` / `Committed` / `RolledBack`).
+- **Pre/Post-Upgrade Verification:**
+  ```bash
+  skill-router verify-skills
+  skill-router check-updates
+  ```
+- **Crash Recovery & Rollback:** If an installation or upgrade is interrupted, the next `skill-router` lifecycle invocation automatically runs `recover()` to restore backups for uncommitted `Prepared` transactions or finish cleanup for `Committed` transactions without blessing unverified content (`path_exists_no_follow` / `remove_path_any` safely handle dangling symlinks and Windows directory symlinks).
+- **Platform Boundary:** Parent-directory `sync_all` runs on Unix (`#[cfg(unix)]`) and is a no-op on Windows. Full hardware power-loss atomicity across arbitrary directory renames and JSON ledger files is not claimed.
+
+---
+
+## 6. Crate Publication Policy
+
+- **Public Library Candidates (metadata configured):** `skill-registry`, `skill-discovery`, `skill-ranking`, `skill-security`, `router-core`, `router-cli`.
+- **Internal Implementation Crates (`publish = false`):** `task-intelligence`, `issue-analyzer`, `agent-orchestrator`, `runtime-adapters`, `skill-activation`, `skill-lifecycle`, `execution-engine`.
+- **Publication Constraint:** Because `router-core` and `router-cli` depend on `publish = false` internal crates (and `skill-ranking` carries an optional prerelease `ort` dependency), `router-core` and `router-cli` cannot be published to crates.io unless those internal crates are also published (or inlined/refactored). Until then, distribute via `cargo install --path` / `cargo install --git` and GitHub Releases.

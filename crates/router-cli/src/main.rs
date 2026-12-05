@@ -13,7 +13,7 @@ use std::process;
     name = "skill-router",
     author,
     version,
-    about = "Automatic Agent Skill Router V0.3"
+    about = "Automatic Agent Skill Router"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -276,7 +276,7 @@ async fn main() {
                     if cli.json {
                         print_json(&route_res)
                     } else {
-                        println!("=== AUTOMATIC SKILL ROUTER V0.3 ===");
+                        println!("=== AUTOMATIC SKILL ROUTER ===");
                         println!("Task: {}", route_res.triage.outcome);
                         println!("Mandatory First Skill: {}", route_res.mandatory_first_skill);
                         println!(
@@ -805,7 +805,7 @@ async fn main() {
                     if cli.json {
                         print_json(&route_res)
                     } else {
-                        println!("=== AUTOMATIC SKILL ROUTER V0.3 ===");
+                        println!("=== AUTOMATIC SKILL ROUTER ===");
                         println!("Task: {}", route_res.triage.outcome);
                         println!("Mandatory First Skill: {}", route_res.mandatory_first_skill);
                         println!(

@@ -10,7 +10,7 @@
 - **Technical Description:** Native Rust workspace for decomposing developer tasks, indexing and searching large skill catalogues (`3,241+` skills), scanning third-party skill instructions for security risks, and managing cross-process-safe local skill installations.
 - **Problem Statement:** AI coding agents need reliable, low-latency, offline-capable discovery and safe installation of domain-specific skills without silent ledger corruption, unbounded embedding memory spikes, or unvetted remote code execution.
 - **Intended Users:** AI agent runtime integrators (`antigravity`, `claude-code`, `codex`, `cursor`, `gemini-cli`, `copilot`), CLI developers, and retrieval/reliability researchers.
-- **Current Development Version:** Cargo workspace `0.3.0` (`V0.5` engineering milestones merged on `main`; `v0.5.0` release tag **not yet created** pending `V0.5-AC-08`).
+- **Current Development Version:** Cargo workspace `0.5.0-rc.1` (`V0.5` engineering milestones merged on `main`; `v0.5.0` release tag **not yet created** pending `V0.5-AC-08`).
 - **Repository:** https://github.com/callmetechnophile/skills
 - **License:** `Apache-2.0` (verified in `Cargo.toml`)
 
@@ -144,6 +144,8 @@ cargo check -p router-cli --features onnx
 ---
 
 ## 7. CLI Usage and Examples
+
+For detailed installation, Windows toolchain, ONNX staging, upgrade/rollback, and crate publication instructions, see [INSTALLATION_AND_RELEASE_GUIDE.md](docs/release/v0.5/INSTALLATION_AND_RELEASE_GUIDE.md).
 
 Inspect all options via `cargo run -p router-cli -- --help` (or `skill-router --help`).
 

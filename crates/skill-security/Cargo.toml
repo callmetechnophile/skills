@@ -4,6 +4,14 @@ version.workspace = true
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation.workspace = true
+rust-version.workspace = true
+description = "Static prompt-injection, exfiltration, and trust policy scanner for skills"
+keywords = ["ai-agents", "security", "scanner", "trust-policy"]
+categories = ["development-tools", "text-processing"]
+readme = "../../README.md"
 
 [dependencies]
 skill-registry = { workspace = true }
