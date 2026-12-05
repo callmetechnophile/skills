@@ -6,7 +6,7 @@
 - **Schema Version:** `3.0`
 - **Dataset Type:** `real-repo-skills-provisional-v3`
 - **SHA-256:** `57d0e7f964bd6676a7ae883ddf50cd6fdbe269681b5dbbdb32fe8e82269d9fe3`
-- **Query Counts:** `96` total queries (`60` `tune` / `36` held-out `eval`, including `4` negative/no-relevant-skill queries: `t41`, `t42`, `t60`, `e21`, `e22`, `e36` — `3` in `tune`, `3` in `eval`)
+- **Query Counts:** `96` total queries (`60` `tune` / `36` held-out `eval`, including `6` negative/no-relevant-skill queries: `t41`, `t42`, `t60`, `e21`, `e22`, `e36` — `3` in `tune`, `3` in `eval`)
 - **Historical Baseline Preserved:** `benchmarks/v0.4/real_queries.json` (`64` queries: `42` `tune`, `22` `eval`, `SHA-256: b9608d79a763c131f1a6bcc3bea258dcc13cb5606125f62ed2399c0da14e4af7`) remains untouched.
 
 ## 2. Graded Relevance Rubric

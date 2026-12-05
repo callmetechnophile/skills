@@ -415,6 +415,10 @@ impl WordPieceTokenizer {
                 ids.push(id);
                 continue;
             }
+            if word.chars().count() > 200 {
+                ids.push(self.unk_id);
+                continue;
+            }
             let chars: Vec<char> = word.chars().collect();
             let mut start = 0;
             let mut subwords = Vec::new();
@@ -751,6 +755,10 @@ mod tests {
             tok.encode(&long_str),
             Err(EmbeddingError::InputLimitExceeded(_))
         ));
+
+        let long_unbroken_word = "x".repeat(5000);
+        let enc_long_word = tok.encode(&long_unbroken_word).unwrap();
+        assert_eq!(enc_long_word.input_ids[1], tok.unk_id);
 
         let mut bad = vec![0.5f32, f32::NAN, 0.1];
         assert!(matches!(

@@ -19,8 +19,8 @@
 | **Batch Throughput** | `7.60 texts/s` | **`40.82 texts/s`** | **`+437%`** |
 | **SQLite DB Size** | `10,842,112 bytes` | `9,523,200 bytes` | `-1,318,912 bytes` |
 | **RSS After Model Load** | `171.81 MB` | `171.95 MB` | `+0.14 MB` (parity) |
-| **Cold Single Query** | `7.90 ms` | `7.56 ms` | `-0.34 ms` |
-| **Warm Single Query P50** | `5.84 ms` | `5.74 ms` | `-0.10 ms` |
+| **Cold Single Query** | `132.70 ms` | `7.56 ms` | `-125.14 ms` (`17.55x` faster) |
+| **Warm Single Query P50** | `123.04 ms` | `5.74 ms` | `-117.30 ms` (`21.44x` faster) |
 
 Evidence files:
 - M0 Baseline: `docs/release/v0.5/evidence/m0-cold-onnx-baseline.json`

@@ -413,49 +413,55 @@ impl SkillRouter {
             {
                 match skill_ranking::OnnxEmbeddingProvider::load(&model_dir) {
                     Ok(prov) => {
+                        let candidate_texts: std::collections::HashMap<String, (String, String)> =
+                            candidates
+                                .iter()
+                                .map(|c| {
+                                    let txt = format!(
+                                        "{} {} {}",
+                                        c.name,
+                                        c.description,
+                                        c.tags.join(" ")
+                                    );
+                                    let sha = skill_registry::compute_sha256(&txt);
+                                    (c.id.clone(), (txt, sha))
+                                })
+                                .collect();
                         let ids: Vec<String> = candidates.iter().map(|c| c.id.clone()).collect();
-                        if let Ok(embs) = store.get_embeddings_for_ids(&ids, prov.model_id()) {
-                            for e in embs {
-                                cached_embeddings.insert(e.skill_id, e.vector);
+                        match store.get_embeddings_for_ids(&ids, prov.model_id()) {
+                            Ok(embs) => {
+                                for e in embs {
+                                    let valid_sha = candidate_texts
+                                        .get(&e.skill_id)
+                                        .map(|(_, sha)| {
+                                            e.content_sha256.is_empty() || e.content_sha256 == *sha
+                                        })
+                                        .unwrap_or(false);
+                                    if valid_sha {
+                                        cached_embeddings.insert(e.skill_id, e.vector);
+                                    }
+                                }
+                            }
+                            Err(err) => {
+                                let msg =
+                                    format!("Best-effort embedding cache read failed: {}", err);
+                                tracing::warn!("{}", msg);
+                                cache_warnings.push(msg);
                             }
                         }
-                        // Compute and persist any missing candidate embeddings on demand
+                        // Compute and persist any missing or stale candidate embeddings on demand
                         let missing: Vec<&skill_registry::SkillMetadata> = candidates
                             .iter()
                             .filter(|c| !cached_embeddings.contains_key(&c.id))
                             .collect();
-                        if !missing.is_empty() {
-                            for chunk in missing.chunks(skill_ranking::DEFAULT_INDEX_BATCH_SIZE) {
-                                let texts: Vec<String> = chunk
-                                    .iter()
-                                    .map(|c| {
-                                        format!("{} {} {}", c.name, c.description, c.tags.join(" "))
-                                    })
-                                    .collect();
-                                let refs: Vec<&str> = texts.iter().map(|s| s.as_str()).collect();
-                                if let Ok(vecs) = prov.embed_batch(&refs) {
-                                    let mut chunk_persist = Vec::with_capacity(vecs.len());
-                                    for ((sk, txt), vec) in chunk.iter().zip(texts.iter()).zip(vecs)
-                                    {
-                                        cached_embeddings.insert(sk.id.clone(), vec.clone());
-                                        chunk_persist.push(skill_registry::StoredEmbedding {
-                                            skill_id: sk.id.clone(),
-                                            model_id: prov.model_id().to_string(),
-                                            dims: prov.dimensions(),
-                                            vector: vec,
-                                            content_sha256: skill_registry::compute_sha256(txt),
-                                        });
-                                    }
-                                    if !chunk_persist.is_empty() {
-                                        persist_embedding_chunk_best_effort(
-                                            &mut store,
-                                            &chunk_persist,
-                                            &mut cache_warnings,
-                                        );
-                                    }
-                                }
-                            }
-                        }
+                        embed_missing_candidates_with_fallback(
+                            &prov,
+                            &mut store,
+                            &missing,
+                            &candidate_texts,
+                            &mut cached_embeddings,
+                            &mut cache_warnings,
+                        );
                         provider_box = Some(Box::new(prov));
                     }
                     Err(e) => {
@@ -516,6 +522,80 @@ impl SkillRouter {
             results: resp.ranked,
             cache_warnings,
         })
+    }
+}
+
+#[cfg_attr(not(feature = "onnx"), allow(dead_code))]
+fn embed_missing_candidates_with_fallback(
+    prov: &dyn EmbeddingProvider,
+    store: &mut SqliteCatalogueStore,
+    missing: &[&skill_registry::SkillMetadata],
+    candidate_texts: &std::collections::HashMap<String, (String, String)>,
+    cached_embeddings: &mut std::collections::HashMap<String, Vec<f32>>,
+    warnings: &mut Vec<String>,
+) {
+    for chunk in missing.chunks(skill_ranking::DEFAULT_INDEX_BATCH_SIZE) {
+        let items: Vec<(&skill_registry::SkillMetadata, String, String)> = chunk
+            .iter()
+            .map(|c| {
+                let (txt, sha) = candidate_texts.get(&c.id).cloned().unwrap_or_else(|| {
+                    let t = format!("{} {} {}", c.name, c.description, c.tags.join(" "));
+                    let s = skill_registry::compute_sha256(&t);
+                    (t, s)
+                });
+                (*c, txt, sha)
+            })
+            .collect();
+        let refs: Vec<&str> = items.iter().map(|(_, t, _)| t.as_str()).collect();
+        let mut chunk_persist = Vec::with_capacity(items.len());
+        match prov.embed_batch(&refs) {
+            Ok(vecs) => {
+                for ((sk, _txt, sha), vec) in items.into_iter().zip(vecs) {
+                    cached_embeddings.insert(sk.id.clone(), vec.clone());
+                    chunk_persist.push(skill_registry::StoredEmbedding {
+                        skill_id: sk.id.clone(),
+                        model_id: prov.model_id().to_string(),
+                        dims: prov.dimensions(),
+                        vector: vec,
+                        content_sha256: sha,
+                    });
+                }
+            }
+            Err(batch_err) => {
+                let msg = format!(
+                    "Batch embedding failed for {} candidates ({}); falling back to per-item embedding",
+                    items.len(),
+                    batch_err
+                );
+                tracing::warn!("{}", msg);
+                warnings.push(msg);
+                for (sk, txt, sha) in items {
+                    match prov.embed_one(&txt) {
+                        Ok(vec) => {
+                            cached_embeddings.insert(sk.id.clone(), vec.clone());
+                            chunk_persist.push(skill_registry::StoredEmbedding {
+                                skill_id: sk.id.clone(),
+                                model_id: prov.model_id().to_string(),
+                                dims: prov.dimensions(),
+                                vector: vec,
+                                content_sha256: sha,
+                            });
+                        }
+                        Err(item_err) => {
+                            let item_msg = format!(
+                                "Per-item embedding failed for skill '{}': {}",
+                                sk.id, item_err
+                            );
+                            tracing::warn!("{}", item_msg);
+                            warnings.push(item_msg);
+                        }
+                    }
+                }
+            }
+        }
+        if !chunk_persist.is_empty() {
+            persist_embedding_chunk_best_effort(store, &chunk_persist, warnings);
+        }
     }
 }
 
@@ -767,6 +847,86 @@ mod tests {
         #[allow(clippy::permissions_set_readonly_false)]
         rw_perms.set_readonly(false);
         let _ = std::fs::set_permissions(&db_path, rw_perms);
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_chunk_embedding_fallback_preserves_valid_neighbors() {
+        struct PartialFailProvider;
+        impl EmbeddingProvider for PartialFailProvider {
+            fn model_id(&self) -> &str {
+                "mock-model"
+            }
+            fn dimensions(&self) -> usize {
+                2
+            }
+            fn embed_batch(
+                &self,
+                texts: &[&str],
+            ) -> Result<Vec<Vec<f32>>, skill_ranking::EmbeddingError> {
+                if texts.iter().any(|t| t.contains("OVERSIZED")) {
+                    return Err(skill_ranking::EmbeddingError::InputLimitExceeded(
+                        "mock oversized".to_string(),
+                    ));
+                }
+                Ok(texts.iter().map(|_| vec![1.0, 0.0]).collect())
+            }
+            fn embed_one(&self, text: &str) -> Result<Vec<f32>, skill_ranking::EmbeddingError> {
+                if text.contains("OVERSIZED") {
+                    Err(skill_ranking::EmbeddingError::InputLimitExceeded(
+                        "mock oversized".to_string(),
+                    ))
+                } else {
+                    Ok(vec![0.6, 0.8])
+                }
+            }
+        }
+
+        let temp_dir = std::env::temp_dir().join(format!("test_chunk_fb_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&temp_dir).unwrap();
+        let db_path = temp_dir.join("fb.db");
+        let mut store = SqliteCatalogueStore::open(&db_path).unwrap();
+
+        let s1 = skill_registry::SkillMetadata {
+            id: "good-skill".to_string(),
+            name: "good-skill".to_string(),
+            description: "valid short description".to_string(),
+            ..Default::default()
+        };
+        let s2 = skill_registry::SkillMetadata {
+            id: "bad-skill".to_string(),
+            name: "bad-skill".to_string(),
+            description: "OVERSIZED payload".to_string(),
+            ..Default::default()
+        };
+        store.upsert_batch(&[s1.clone(), s2.clone()]).unwrap();
+
+        let missing = vec![&s1, &s2];
+        let mut texts_map = std::collections::HashMap::new();
+        for s in [&s1, &s2] {
+            let txt = format!("{} {} {}", s.name, s.description, s.tags.join(" "));
+            let sha = skill_registry::compute_sha256(&txt);
+            texts_map.insert(s.id.clone(), (txt, sha));
+        }
+
+        let mut cached = std::collections::HashMap::new();
+        let mut warnings = Vec::new();
+        embed_missing_candidates_with_fallback(
+            &PartialFailProvider,
+            &mut store,
+            &missing,
+            &texts_map,
+            &mut cached,
+            &mut warnings,
+        );
+
+        assert!(cached.contains_key("good-skill"));
+        assert!(!cached.contains_key("bad-skill"));
+        assert!(warnings
+            .iter()
+            .any(|w| w.contains("falling back to per-item")));
+        assert!(warnings.iter().any(|w| w.contains("bad-skill")));
+
         let _ = std::fs::remove_dir_all(&temp_dir);
     }
 }
