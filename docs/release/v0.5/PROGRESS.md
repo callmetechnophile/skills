@@ -97,7 +97,7 @@
 ## Iteration 5 — Local Quality Gates & Remote CI Push (`2026-12-04`)
 
 - **Task:** `V0.5-CI-GATES`
-- **Status:** **PASS (local gates)** — pushing to `origin feat/v0.5-reliability-resource-efficiency` for cross-platform CI
+- **Status:** **PASS (local gates and remote CI)** — remote cross-platform CI completed successfully
 - **Local Gates Executed:**
   - `cargo fmt --all -- --check`: PASS
   - `cargo check --workspace --all-targets`: PASS
@@ -117,3 +117,20 @@
   - `Rust Performance Benchmarks (RUST-AC-17)`: PASS (`1m30s`)
   - `Linux Strict Network-Isolated Offline ONNX Test`: PASS (`2m32s`)
   - `Optional Live ONNX Model Verification`: SKIPPED (`workflow_dispatch`-gated)
+
+
+---
+
+## Iteration 6 — Release Documentation Reconciliation
+
+- **Task:** `V0.5-RELEASE-DOCS`
+- **Status:** **PASS**
+- **Changes:**
+  - Reconciled `V0.5_ENGINEERING_PLAN.md` with completed M0–M3 implementation and measured evidence.
+  - Split retrieval evaluation completion from independent human annotation in `V0.5_ACCEPTANCE_CRITERIA.md`; AC-08 remains **NOT VERIFIED** because no external annotators participated.
+  - Updated the README roadmap to implementation complete / release review, with the provisional annotation limitation visible.
+  - Corrected Iteration 5 status to reflect the completed remote CI run.
+- **Release caveats:**
+  - Retrieval dataset remains `provisional-author-curated-blinded-protocol-defined`; metrics are not independently human-validated.
+  - Optional Live ONNX Model Verification was skipped in push-triggered CI; Linux network-isolated offline ONNX verification passed.
+  - Pull request review and merge approval remain outstanding.
