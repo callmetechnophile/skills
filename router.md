@@ -19,8 +19,8 @@ This file is the authoritative navigation index for every skill in `callmetechno
 
 ## Repository Skill Inventory
 
-- **Total skills:** `3242`
-- **community:** `3240`
+- **Total skills:** `3241`
+- **community:** `3239`
 - **core:** `2`
 
 ---
@@ -29,7 +29,7 @@ This file is the authoritative navigation index for every skill in `callmetechno
 
 - [Agent Routing Instructions](#agent-routing-instructions)
 - [Repository Skill Inventory](#repository-skill-inventory)
-- [Category: `community` (3240)](#category-community)
+- [Category: `community` (3239)](#category-community)
 - [Category: `core` (2)](#category-core)
 - [Cross-Skill Relationships](#cross-skill-relationships)
 - [Adding a New Skill & Updating the Index](#adding-a-new-skill--updating-the-index)
@@ -37,7 +37,7 @@ This file is the authoritative navigation index for every skill in `callmetechno
 
 ---
 
-## Category: `community` (3240)
+## Category: `community` (3239)
 
 **Jump by initial:** [#](#community-num) · [A](#community-a) · [B](#community-b) · [C](#community-c) · [D](#community-d) · [E](#community-e) · [F](#community-f) · [G](#community-g) · [H](#community-h) · [I](#community-i) · [J](#community-j) · [K](#community-k) · [L](#community-l) · [M](#community-m) · [N](#community-n) · [O](#community-o) · [P](#community-p) · [Q](#community-q) · [R](#community-r) · [S](#community-s) · [T](#community-t) · [U](#community-u) · [V](#community-v) · [W](#community-w) · [X](#community-x) · [Y](#community-y) · [Z](#community-z)
 
@@ -499,7 +499,7 @@ This file is the authoritative navigation index for every skill in `callmetechno
 | `azure-vms` | `community (devops)` | [skills/community/azure-vms/SKILL.md](skills/community/azure-vms/SKILL.md) | Manage Azure Virtual Machines and scale sets. Configure availability | Manage Azure Virtual Machines and scale sets. Configure availability | Task prompt / context (see SKILL.md) | Skill-specific guidance or artifacts (see SKILL.md) | None documented | risk=critical; license=MIT | None documented |
 | `azure-web-pubsub-ts` | `community` | [skills/community/azure-web-pubsub-ts/SKILL.md](skills/community/azure-web-pubsub-ts/SKILL.md) | Real-time messaging with WebSocket connections and pub/sub patterns. | Real-time messaging with WebSocket connections and pub/sub patterns. | Task prompt / context (see SKILL.md) | Skill-specific guidance or artifacts (see SKILL.md) | None documented | risk=critical | None documented |
 
-### Community B (160)
+### Community B (159)
 <a id="community-b"></a>
 
 | Skill name | Category | Relative path | Description | Activation conditions | Inputs | Outputs | Dependencies | Constraints | Related skills |
@@ -646,7 +646,6 @@ This file is the authoritative navigation index for every skill in `callmetechno
 | `bug-hunter` | `community (development)` | [skills/community/bug-hunter/SKILL.md](skills/community/bug-hunter/SKILL.md) | Systematically finds and fixes bugs using proven debugging techniques. Traces from symptoms to root cause, implements fixes, and prevents regression. | Systematically finds and fixes bugs using proven debugging techniques. Traces from symptoms to root cause, implements fixes, and prevents regression. | Task prompt / context (see SKILL.md) | Skill-specific guidance or artifacts (see SKILL.md) | None documented | risk=safe | None documented |
 | `bugcrowd-reporting` | `community (security)` | [skills/community/bugcrowd-reporting/SKILL.md](skills/community/bugcrowd-reporting/SKILL.md) | Bugcrowd-specific reporting tactics complementing report-writing | Bugcrowd-specific reporting tactics complementing report-writing | Task prompt / context (see SKILL.md) | Skill-specific guidance or artifacts (see SKILL.md) | None documented | risk=safe; license=MIT | None documented |
 | `bugs-are-annoying` | `community` | [skills/community/bugs-are-annoying/SKILL.md](skills/community/bugs-are-annoying/SKILL.md) | Adversarial code auditor that hunts down bugs, logic errors, and security flaws. Use for deep correctness passes, not style reviews. | Adversarial code auditor that hunts down bugs, logic errors, and security flaws. Use for deep correctness passes, not style reviews. | Task prompt / context (see SKILL.md) | Skill-specific guidance or artifacts (see SKILL.md) | None documented | risk=critical | None documented |
-| `build` | `community` | [skills/community/build/SKILL.md](skills/community/build/SKILL.md) | Use when developing a major feature: research the project, create a phased implementation plan, track progress and verify phase outcomes before declaring completion. | Use when developing a major feature: research the project, create a phased implementation plan, track progress and verify phase outcomes before declaring completion. | Task prompt / context (see SKILL.md) | Skill-specific guidance or artifacts (see SKILL.md) | None documented | risk=critical | None documented |
 | `build-design` | `community (design)` | [skills/community/build-design/SKILL.md](skills/community/build-design/SKILL.md) | Builds UI from a Figma file or a design image so it matches the design, using the project's existing tokens and components. | Builds UI from a Figma file or a design image so it matches the design, using the project's existing tokens and components. | Task prompt / context (see SKILL.md) | Skill-specific guidance or artifacts (see SKILL.md) | None documented | risk=critical; license=MIT | None documented |
 | `build-ui` | `community` | [skills/community/build-ui/SKILL.md](skills/community/build-ui/SKILL.md) | Step-by-step workflow for UI work: read the project, follow the plan for the job (new screen, dashboard, polish, simplify, review), then render, fix and check again. | Step-by-step workflow for UI work: read the project, follow the plan for the job (new screen, dashboard, polish, simplify, review), then render, fix and check again. | Task prompt / context (see SKILL.md) | Skill-specific guidance or artifacts (see SKILL.md) | None documented | license=MIT | None documented |
 | `building-native-ui` | `community` | [skills/community/building-native-ui/SKILL.md](skills/community/building-native-ui/SKILL.md) | Complete guide for building beautiful apps with Expo Router. Covers fundamentals, styling, components, navigation, animations, patterns, and native tabs. | Complete guide for building beautiful apps with Expo Router. Covers fundamentals, styling, components, navigation, animations, patterns, and native tabs. | Task prompt / context (see SKILL.md) | Skill-specific guidance or artifacts (see SKILL.md) | None documented | risk=critical; license=MIT | None documented |

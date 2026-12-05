@@ -188,7 +188,7 @@ cargo run -q -p router-cli -- find "postgres" --limit 5 --json
 ## 8. Configuration and Data Management
 
 - **Skill Catalogue Directories:** `skills/community/<skill-id>/SKILL.md` and `skills/core/<skill-id>/SKILL.md` (`3,242` verified skills).
-- **Authoritative Skill Discovery Index:** [router.md](router.md) (`3,242` indexed skills; regenerated via `node scripts/router-index.mjs --generate` and validated via `npm run verify:router`).
+- **Authoritative Skill Discovery Index:** [router.md](router.md) (`3,241` indexed skills; regenerated via `node scripts/router-index.mjs --generate` and validated via `npm run verify:router`).
 - **JSON & SQLite Catalogue:** `catalog/skillsdirectory-index.json` and `catalog/skills.db` (SQLite WAL + FTS5 + `skill_embeddings`).
 - **Installed Skills & Transaction State:** `.agents/skills/<skill>/`, `.installed-skills.json` (ledger), `<ledger>.lock` (advisory lock), and `.skill-router-tx.json` (crash-recovery intent).
 - **Environment Variables:**

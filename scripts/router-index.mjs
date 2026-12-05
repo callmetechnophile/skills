@@ -9,6 +9,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -163,8 +164,27 @@ export function discoverSkills(rootDir = DEFAULT_ROOT) {
   }
 
   walk(rootDir);
-  found.sort((a, b) => a.category.localeCompare(b.category) || a.id.localeCompare(b.id) || a.relPath.localeCompare(b.relPath));
-  return found;
+
+  let filtered = found;
+  if (found.length > 0 && fs.existsSync(path.join(rootDir, ".git"))) {
+    try {
+      const ignoredRaw = execFileSync("git", ["check-ignore", "--stdin"], {
+        cwd: rootDir,
+        input: found.map((s) => s.relPath).join("\n"),
+        encoding: "utf8",
+      });
+      const ignored = new Set(ignoredRaw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean));
+      if (ignored.size > 0) {
+        filtered = found.filter((s) => !ignored.has(s.relPath));
+      }
+    } catch (err) {
+      // git check-ignore exits with status 1 when no paths are ignored.
+      if (err.status !== 1) throw err;
+    }
+  }
+
+  filtered.sort((a, b) => a.category.localeCompare(b.category) || a.id.localeCompare(b.id) || a.relPath.localeCompare(b.relPath));
+  return filtered;
 }
 
 /** Render the full router.md document. */
