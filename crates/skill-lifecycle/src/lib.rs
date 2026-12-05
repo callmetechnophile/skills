@@ -211,6 +211,8 @@ struct TestInstallHooks {
     files_fixture: Option<Vec<(String, String)>>,
     commit_sha_fixture: Option<String>,
     pause_after_replace_ready_file: Option<PathBuf>,
+    pause_before_stage8_lock_ready: Option<std::sync::mpsc::Sender<()>>,
+    pause_before_stage8_lock_resume: Option<std::sync::mpsc::Receiver<()>>,
 }
 
 #[derive(Debug, Clone)]
@@ -1427,6 +1429,16 @@ impl InstalledTracker {
         // Stage 8: Serialized, crash-recoverable backup-and-rollback replacement + ledger commit
         let staging_rel_dir = format!(".agents/skills/.staging.{}", tx_id);
         let backup_rel_dir = format!(".agents/skills/.backup.{}", tx_id);
+
+        #[cfg(test)]
+        {
+            if let Some(ref ready_tx) = hooks.pause_before_stage8_lock_ready {
+                let _ = ready_tx.send(());
+            }
+            if let Some(ref resume_rx) = hooks.pause_before_stage8_lock_resume {
+                let _ = resume_rx.recv();
+            }
+        }
 
         let record = self.with_exclusive_lock(|| {
             self.recover_pending_transactions_unlocked()?;
@@ -3744,28 +3756,22 @@ mod tests {
         std::fs::create_dir_all(&temp_dir).unwrap();
         let tracker = create_test_tracker(&temp_dir);
 
-        // Hold the exclusive lock on another thread while install_skill passes Stage 6/7,
-        // create an untracked dest_dir before releasing the lock, and verify Stage 8 rejects it.
+        // Deterministically pause right after Stage 6/7 and before Stage 8 acquires the lock,
+        // create an untracked dest_dir, then resume so Stage 8's TOCTOU check rejects it.
         let dest_dir = temp_dir.join(".agents/skills/demo");
-        let (tx_locked, rx_locked) = std::sync::mpsc::channel::<()>();
-        let (tx_release, rx_release) = std::sync::mpsc::channel::<()>();
+        let (tx_ready, rx_ready) = std::sync::mpsc::channel::<()>();
+        let (tx_resume, rx_resume) = std::sync::mpsc::channel::<()>();
         let root_clone = temp_dir.clone();
-        let holder = std::thread::spawn(move || {
-            let t = InstalledTracker::new(&root_clone);
-            t.with_exclusive_lock(|| {
-                tx_locked.send(()).unwrap();
-                rx_release.recv().unwrap();
-                std::fs::create_dir_all(root_clone.join(".agents/skills/demo")).unwrap();
-                std::fs::write(
-                    root_clone.join(".agents/skills/demo/SKILL.md"),
-                    "# Untracked concurrent dir\n",
-                )
-                .unwrap();
-                Ok(())
-            })
+        let mutator = std::thread::spawn(move || {
+            rx_ready.recv().unwrap();
+            std::fs::create_dir_all(root_clone.join(".agents/skills/demo")).unwrap();
+            std::fs::write(
+                root_clone.join(".agents/skills/demo/SKILL.md"),
+                "# Untracked concurrent dir\n",
+            )
             .unwrap();
+            tx_resume.send(()).unwrap();
         });
-        rx_locked.recv().unwrap();
 
         let opts = InstallOptions {
             repo: "owner/repo".to_string(),
@@ -3773,18 +3779,15 @@ mod tests {
             force: false,
             ..Default::default()
         };
-        let hooks = v2_install_hooks();
-        let release_thread = std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(80));
-            tx_release.send(()).unwrap();
-        });
+        let mut hooks = v2_install_hooks();
+        hooks.pause_before_stage8_lock_ready = Some(tx_ready);
+        hooks.pause_before_stage8_lock_resume = Some(rx_resume);
 
         let err = tracker
             .install_skill_with_hooks(&opts, hooks)
             .await
             .unwrap_err();
-        release_thread.join().unwrap();
-        holder.join().unwrap();
+        mutator.join().unwrap();
 
         assert!(matches!(err, LifecycleError::OverwriteRefused(_)));
         assert!(dest_dir.is_dir());

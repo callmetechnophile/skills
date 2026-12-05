@@ -169,7 +169,11 @@ mod eval_impl {
                 }
             }
         }
-        let recall = hits as f64 / relevant.len() as f64;
+        let pos_rel_count = relevant.values().filter(|&&r| r > 0).count();
+        if pos_rel_count == 0 {
+            return (0.0, 0.0, 0.0);
+        }
+        let recall = hits as f64 / pos_rel_count as f64;
         let mut ideal_rels: Vec<u32> = relevant.values().copied().filter(|&r| r > 0).collect();
         ideal_rels.sort_unstable_by(|a, b| b.cmp(a));
         let mut idcg = 0.0;
@@ -289,7 +293,10 @@ mod eval_impl {
             ),
         ];
 
-        let pos_count = queries.iter().filter(|q| !q.relevant.is_empty()).count();
+        let pos_count = queries
+            .iter()
+            .filter(|q| q.relevant.values().any(|&r| r > 0))
+            .count();
         let neg_count = queries.len().saturating_sub(pos_count);
         let mut mode_results = Vec::with_capacity(modes.len());
         let mut per_query = Vec::new();
@@ -343,7 +350,8 @@ mod eval_impl {
                     .map(|r| r.relevance_score)
                     .unwrap_or(0.0);
 
-                let (m, r, n, failure_cat) = if q.relevant.is_empty() {
+                let is_neg = !q.relevant.values().any(|&r| r > 0);
+                let (m, r, n, failure_cat) = if is_neg {
                     (0.0, 0.0, 0.0, "negative_query".to_string())
                 } else {
                     let (m, r, n) = eval_metrics(&top_ids, &q.relevant);
@@ -363,7 +371,12 @@ mod eval_impl {
                 };
 
                 if record_per_query {
-                    let mut expected_ids: Vec<String> = q.relevant.keys().cloned().collect();
+                    let mut expected_ids: Vec<String> = q
+                        .relevant
+                        .iter()
+                        .filter(|&(_, &g)| g > 0)
+                        .map(|(k, _)| k.clone())
+                        .collect();
                     expected_ids.sort();
                     per_query.push(PerQueryResult {
                         id: q.id.clone(),
@@ -372,7 +385,7 @@ mod eval_impl {
                         formulation: q.formulation.clone(),
                         query: q.query.clone(),
                         mode: label.to_string(),
-                        is_negative: q.relevant.is_empty(),
+                        is_negative: is_neg,
                         mrr_at_10: m,
                         recall_at_10: r,
                         ndcg_at_10: n,
@@ -553,7 +566,10 @@ fn main() -> ExitCode {
     }
     #[cfg(not(feature = "onnx"))]
     {
-        let _ = enforce_live;
+        if enforce_live {
+            eprintln!("ERROR: --enforce-live requires --features onnx");
+            return ExitCode::from(1);
+        }
         println!("SKIPPED: built without --features onnx");
         ExitCode::SUCCESS
     }

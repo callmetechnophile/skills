@@ -89,17 +89,27 @@ mod impl_cold {
         }
         #[cfg(target_os = "macos")]
         {
-            let pid = std::process::id();
-            if let Ok(out) = Command::new("ps")
-                .args(["-o", "rss=", "-p", &pid.to_string()])
-                .output()
-            {
-                if let Ok(s) = String::from_utf8(out.stdout) {
-                    if let Ok(kb) = s.trim().parse::<f64>() {
-                        return kb / 1024.0;
-                    }
+            #[repr(C)]
+            struct Rusage {
+                _ru_utime: [u8; 16],
+                _ru_stime: [u8; 16],
+                ru_maxrss: i64,
+                _rest: [i64; 13],
+            }
+            extern "C" {
+                fn getrusage(who: i32, usage: *mut Rusage) -> i32;
+            }
+            const RUSAGE_SELF: i32 = 0;
+            let mut usage = std::mem::MaybeUninit::<Rusage>::zeroed();
+            // SAFETY: `Rusage` matches Darwin's `struct rusage` layout and is zero-initialized.
+            let rc = unsafe { getrusage(RUSAGE_SELF, usage.as_mut_ptr()) };
+            if rc == 0 {
+                let usage = unsafe { usage.assume_init() };
+                if usage.ru_maxrss > 0 {
+                    return (usage.ru_maxrss as f64) / (1024.0 * 1024.0);
                 }
             }
+            return -1.0;
         }
         0.0
     }
@@ -277,6 +287,6 @@ fn main() -> ExitCode {
         .windows(2)
         .find(|w| w[0] == "--out")
         .map(|w| w[1].as_str())
-        .unwrap_or("m0-cold-onnx-baseline.json");
+        .unwrap_or("m2-cold-onnx-current.json");
     impl_cold::run(enforce_live, out_name)
 }

@@ -18,13 +18,12 @@
 
 1. Resolve immutable upstream commit and exact directory.
 2. Download, validate, scan, and hash content.
-3. Write staged files and verify staged directory hash.
-4. If destination exists, rename destination to backup.
-5. Rename staging directory to destination.
-6. Read ledger, validate expected previous hash, update record, and atomically replace ledger file.
-7. Remove backup directory.
-
-The source attempts rollback when step 6 returns an error. A process crash does not execute that rollback code.
+3. Run pre-staging `recover()` and overwrite/tamper check (outside lock), then write staged files and verify staged directory hash.
+4. Acquire `<ledger>.lock` exclusively (`with_exclusive_lock`), run `recover_pending_transactions_unlocked()`, and re-validate ledger & `dest_abs_dir` state (closing Stage 6→8 TOCTOU).
+5. Persist `Prepared` transaction intent to `.skill-router-tx.json` (temp write + `sync_all` + atomic rename).
+6. If destination exists, rename destination to backup; rename staging directory to destination; best-effort `sync_parent_dir(&dest_abs_dir)` on Unix.
+7. Read ledger, validate expected previous hash, update record, and atomically replace ledger file (`save_ledger_unlocked`), then update `.skill-router-tx.json` to `Committed`. (If ledger commit fails before publication, attempt rollback and remove `.skill-router-tx.json` **only** if rollback succeeds; otherwise preserve `Prepared` journal and backup.)
+8. Conditionally remove backup directory/file (`remove_path_any`) and remove `.skill-router-tx.json` **only** if backup cleanup succeeds; otherwise preserve the `Committed` journal for subsequent `recover()` completion.
 
 ## Crash-point matrix
 

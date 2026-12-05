@@ -169,21 +169,6 @@
 
 ---
 
-## Iteration 10 — CodeRabbit Review & Remediation (`2026-12-05`)
-
-- **Task:** `V0.5-CODERABBIT-REMEDIATION`
-- **Status:** **PASS**
-- **CodeRabbit Review:** `https://github.com/callmetechnophile/skills/pull/6#pullrequestreview-6205063360` (`575101c2`)
-- **Fixes Applied (`crates/skill-lifecycle/src/lib.rs`):**
-  - Split `validate_relative_dir_path` from `validate_relative_skill_path` so directory names with extensions (e.g. `my-tool.bin`) are not blocked (`test_skill_dir_with_blocked_extension_name_verifies_and_installs`).
-  - Added `remove_path_any` for regular-file backups under `--force` (`test_force_install_over_regular_file_cleans_backup_and_recovers`).
-  - Added read-only fallback in `with_shared_lock` (`test_shared_lock_succeeds_in_readonly_ledger_dir`).
-  - Prevented post-rename `sync_parent_dir` failure from rolling back `dest_abs_dir` after ledger publication (`LedgerPostPublishSync`).
-  - Added `test_real_installer_child_kill_after_replace_before_commit_recovers` pausing the real installer pipeline after `FilesystemReplace` and killing the child process.
-- **Local Validation (post-fix):** `cargo fmt --all -- --check` PASS, `cargo clippy --workspace --all-targets --all-features -- -D warnings` PASS, `cargo test -p skill-lifecycle`: `27/27` unit + `1/1` `m0_concurrency_repro` + `5/5` `m1_durability_tests` PASS.
-
----
-
 ## Iteration 8 — P1 Durability & P2 Cache-Diagnostics Fixes (`2026-12-05`)
 
 - **Task:** `V0.5-P1-DURABILITY-FIXES`
@@ -236,3 +221,16 @@
   - Prevented post-rename `sync_parent_dir` failure from rolling back `dest_abs_dir` after ledger publication (`LedgerPostPublishSync`).
   - Added `test_real_installer_child_kill_after_replace_before_commit_recovers` pausing the real installer pipeline after `FilesystemReplace` and killing the child process.
 - **Local Validation (post-fix):** `cargo fmt --all -- --check` PASS, `cargo clippy --workspace --all-targets --all-features -- -D warnings` PASS, `cargo test -p skill-lifecycle`: `27/27` unit + `1/1` `m0_concurrency_repro` + `5/5` `m1_durability_tests` PASS.
+
+---
+
+## Iteration 11 — Remaining CodeRabbit Minor Fixes & Doc Reconciliation (`2026-12-06`)
+
+- **Task:** `V0.5-CODERABBIT-MINOR-AND-DOCS`
+- **Status:** **PASS**
+- **Fixes Applied:**
+  - `crates/skill-lifecycle/src/lib.rs`: Added `pause_before_stage8_lock_ready` / `pause_before_stage8_lock_resume` deterministic barrier so `test_stage8_toctou_rejects_untracked_dest_appearing_before_lock` reaches Stage 8 before creating untracked `dest_dir`.
+  - `crates/router-core/benches/v05_cold_onnx_baseline.rs`: Changed default `--out` to `m2-cold-onnx-current.json` and switched macOS `measure_peak_rss_mb` to `getrusage(RUSAGE_SELF, ...)` (`ru_maxrss` in bytes on Darwin, `-1.0` on failure).
+  - `crates/router-core/benches/v05_retrieval_eval.rs`: Returned `ExitCode::from(1)` when `--enforce-live` is passed without `--features onnx`, and filtered `grade > 0` for positive-query classification and recall denominator.
+  - Reconciled `M0_BASELINE_AUDIT.md`, `LIFECYCLE_FAILURE_MODEL.md`, `m2-comparison.md`, `m3-retrieval-eval.md`, `FINAL_REMEDIATION_AUDIT.md`, `V0.5_ENGINEERING_PLAN.md`, `V0.5_ACCEPTANCE_CRITERIA.md`, `FINAL_VALIDATION_REPORT.md`, and `PROGRESS.md`.
+- **Local Validation (post-fix):** `fmt` PASS, `check` PASS, `clippy --all-targets --all-features -- -D warnings` PASS, `build` PASS, `test --workspace` (`84` passed, `0` failed, `1` ignored), `--features onnx` (`skill-ranking` `9` passed + `1` `--ignored` parity; `router-cli` `1` passed + `1` `--ignored` offline determinism), `npm run test:legacy-archive` (`33/33` PASS).

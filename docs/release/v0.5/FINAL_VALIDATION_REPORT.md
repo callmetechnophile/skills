@@ -13,7 +13,8 @@
 2. `e27c337a` — `fix(v0.5): disambiguate same-hash reinstall tx_id and close Stage 8 TOCTOU gap` (**P1**)
 3. `2682f9f2` — `fix(v0.5): harden lifecycle staging/backup cleanup, path guards, and kill crash tests` (**P2**)
 4. `d039e3e1` — `fix(v0.5): surface cache read/batch errors, validate content_sha256, cap WordPiece word length, and reconcile M2/M3 docs` (**P1/P2**)
-5. Updated `docs/release/v0.5/evidence/m2-cold-onnx-bounded.json`, `m2-comparison.md`, `m3-retrieval-eval.json`, `FINAL_REMEDIATION_AUDIT.md`, `FINAL_VALIDATION_REPORT.md`, `V0.5_ACCEPTANCE_CRITERIA.md`, `PROGRESS.md`.
+5. `70bc3c18` — `fix(v0.5): remediate CodeRabbit lifecycle findings (dir path guard, file backup cleanup, ro lock, post-publish sync, real kill test)` (**Major**)
+6. Final CodeRabbit & doc remediation — Stage 8 TOCTOU deterministic barrier (`pause_before_stage8_lock_ready`/`resume`), `v05_cold_onnx_baseline` default `--out m2-cold-onnx-current.json` & macOS `getrusage`, `v05_retrieval_eval` `--enforce-live` guard & `grade > 0` filtering, and release doc reconciliation.
 
 ---
 
@@ -23,11 +24,11 @@
 - `cargo +stable-x86_64-pc-windows-gnu check --workspace`: **PASS**
 - `cargo +stable-x86_64-pc-windows-gnu clippy --workspace --all-targets --all-features -- -D warnings`: **PASS**
 - `cargo +stable-x86_64-pc-windows-gnu build --workspace`: **PASS**
-- `cargo +stable-x86_64-pc-windows-gnu test --workspace`: **PASS** (`77` passed, `0` failed, `1` ignored requiring `--features onnx`)
-  - `skill-lifecycle`: `23/23` unit + `1/1` `m0_concurrency_repro` + `5/5` `m1_durability_tests`
+- `cargo +stable-x86_64-pc-windows-gnu test --workspace`: **PASS** (`84` passed, `0` failed, `1` ignored requiring `--features onnx`)
+  - `skill-lifecycle`: `27/27` unit + `1/1` `m0_concurrency_repro` + `5/5` `m1_durability_tests` (`33/33`)
   - `router-core`: `7/7`
-  - `router-cli`: `5/5` (`cli_integration`) + `1/1` (`offline_onnx_integration`, `1` ignored)
-  - Remaining crates (`agent-orchestrator` `2`, `execution-engine` `2`, `issue-analyzer` `2`, `runtime-adapters` `1`, `skill-activation` `6`, `skill-discovery` `7`, `skill-ranking` `9`, `skill-registry` `3`, `skill-security` `3`, `task-intelligence` `3`): `35/35`
+  - `router-cli`: `5/5` (`cli_integration`) + `1/1` (`offline_onnx_integration`, `1` ignored) (`6/6`)
+  - Remaining crates (`agent-orchestrator` `2`, `execution-engine` `2`, `issue-analyzer` `2`, `runtime-adapters` `1`, `skill-activation` `6`, `skill-discovery` `7`, `skill-ranking` `9`, `skill-registry` `3`, `skill-security` `3`, `task-intelligence` `3`): `38/38`
 - `cargo +stable-x86_64-pc-windows-gnu test -p skill-ranking --features onnx`: **PASS** (`9/9` passed, `2` ignored without `--ignored`)
 - `cargo +stable-x86_64-pc-windows-gnu test -p skill-ranking --features onnx -- test_dynamic_seq_len_batch_matches_single_embedding --ignored`: **PASS** (`1/1`)
 - `cargo +stable-x86_64-pc-windows-gnu test -p router-cli --features onnx --test offline_onnx_integration`: **PASS** (`1/1`, `1` ignored)
@@ -65,7 +66,7 @@
 |---|---|---|---|
 | **V0.5-AC-01** | M0 baseline & audit | **PASS** | `m0_concurrency_repro.rs`, `m0-cold-onnx-baseline.json`, `M0_BASELINE_AUDIT.md` |
 | **V0.5-AC-02** | Cross-process advisory locking | **PASS** | `skill-lifecycle/src/lib.rs`, `m0_concurrency_repro`, `m1_durability_tests` |
-| **V0.5-AC-03** | Durable transaction intent & crash recovery | **PASS** | `Prepared`/`Committed`/`RolledBack` + 23 unit & 5 durability tests |
+| **V0.5-AC-03** | Durable transaction intent & crash recovery | **PASS** | `Prepared`/`Committed`/`RolledBack` + 27 unit & 5 durability tests |
 | **V0.5-AC-04** | Coordinated `verify_skills` & contention | **PASS** | `test_m1_lock_contention_timeout_and_process_kill_recovery` |
 | **V0.5-AC-05** | Bounded cold ONNX indexing (`<= 512 MB`) | **PASS** | `m2-cold-onnx-bounded.json` (`173.21 MB` peak RSS, `43.91 texts/s`), `m2-comparison.md` |
 | **V0.5-AC-06** | Expanded retrieval dataset & uncertainty | **PASS** | `real_queries_v3.json` (`SHA-256: 57d0e7f9...`), `m3-retrieval-eval.json` |

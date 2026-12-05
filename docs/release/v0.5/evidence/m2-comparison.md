@@ -15,7 +15,7 @@
 | Metric | M0 Baseline (`batch_size=64`, fixed `seq_len=256`) | M2 Bounded (`batch_size=16`, dynamic `seq_len`) | Delta |
 |---|---|---|---|
 | **Peak RSS (`peak_rss_mb`)** | `1,114.54 MB` | **`173.21 MB`** | **`-941.33 MB` (`-84.5%`)** (Budget: `<= 512 MB`) |
-| **Cold Embedding Compute** | `426,758.7 ms` (`426.8 s`) | **`73,829.5 ms` (`73.8 s`)** | **`5.78x` faster** |
+| **Cold Embedding + SQLite Persistence** | `426,758.7 ms` (`426.8 s`) | **`73,829.5 ms` (`73.8 s`)** | **`5.78x` faster** |
 | **Batch Throughput** | `7.60 texts/s` | **`43.91 texts/s`** | **`+478%`** |
 | **SQLite DB Size** | `10,842,112 bytes` | `9,523,200 bytes` | `-1,318,912 bytes` |
 | **RSS After Model Load** | `171.81 MB` | `171.77 MB` | `-0.04 MB` (parity) |

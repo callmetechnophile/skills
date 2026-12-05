@@ -72,7 +72,7 @@ The held-out set has only 20 positive queries. These numbers are descriptive for
 
 ## 5. M0 runtime reproduction results (Gate Satisfied)
 
-1. **Multi-process lost-update reproducer (`crates/skill-lifecycle/tests/m0_concurrency_repro.rs`):** Executed `cargo +stable-x86_64-pc-windows-gnu test -p skill-lifecycle --test m0_concurrency_repro -- --nocapture`. Two independent OS processes (`Worker A` and `Worker B`) synchronized via a file barrier before `save_ledger`; `Worker B` silently overwrote `Worker A`'s addition (`1` surviving entry `["skill-B"]` out of `2` concurrent writers).
+1. **Multi-process lost-update reproducer (`crates/skill-lifecycle/tests/m0_concurrency_repro.rs` at M0 revision `682006463ed98cce22b0e9c12a02db3e46ca5d4b`):** Executed `cargo +stable-x86_64-pc-windows-gnu test -p skill-lifecycle --test m0_concurrency_repro -- --nocapture` prior to M1 locking. Two independent OS processes (`Worker A` and `Worker B`) synchronized via a file barrier before `save_ledger`; `Worker B` silently overwrote `Worker A`'s addition (`1` surviving entry `["skill-B"]` out of `2` concurrent writers). On the post-M1 branch, `m0_concurrency_repro` runs as a 4-writer (`Worker A`..`D`) locking regression test verifying all `4` entries survive.
 2. **Cold 3,242-skill ONNX baseline (`docs/release/v0.5/evidence/m0-cold-onnx-baseline.json`):** Executed `v05_cold_onnx_baseline --enforce-live` from a clean cache (`batch_size = 64`, `max_seq_len = 256`, `ort-2.0.0-rc.15 (onnxruntime-1.29.0)`, `all-MiniLM-L6-v2` @ `1110a243fdf4706b3f48f1d95db1a4f5529b4d41`):
    - Baseline RSS: `6.3 MB`
    - After model load: `171.8 MB` (`model_init_ms = 1107.7 ms`)
