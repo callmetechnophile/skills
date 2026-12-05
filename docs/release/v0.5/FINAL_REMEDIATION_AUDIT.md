@@ -23,7 +23,7 @@
 | **REM-06** | **P2** | `crates/skill-lifecycle/src/lib.rs` & `m1_durability_tests.rs` | Leaked `staging_dir` on Stage 8 lock/recovery errors; post-commit journal deleted even if `backup_dir` cleanup failed; unchecked quarantine rename; unvalidated `installation_path` / `skill_name == "."`; missing child-process `kill()` crash-point test. | Guard `staging_dir` cleanup, preserve `Committed` journal if `backup_dir` cleanup fails, validate `installation_path` & `skill_name`, collision-safe quarantine path, and add child-process `kill()` + fresh-install replace tests. | `test_invalid_installation_path_and_dot_skill_name_rejected`, `test_fresh_install_filesystem_replace_failure_cleans_staging_and_journal`, `test_m1_child_process_kill_mid_prepared_tx_recovers_backup` | **FIXED** | `2682f9f2` |
 | **REM-07** | **P2** | `crates/router-core/src/lib.rs` & `crates/skill-ranking/src/embedding_provider.rs` | `get_embeddings_for_ids` errors silently ignored; `content_sha256` never checked on cache read; $O(L^2)$ WordPiece loop on long unbroken tokens. | Surface `get_embeddings_for_ids` warnings, reject non-empty mismatched `content_sha256` on read (empty `content_sha256` remains accepted for legacy V0.4 cache entries), cap `MAX_WORD_CHARS = 200` in WordPiece. | `test_wordpiece_tokenizer_and_embedding_validation`, `test_chunk_embedding_fallback_preserves_valid_neighbors` | **FIXED** | `d039e3e1` |
 | **REM-08** | **P2** | `benchmarks/v0.5/review_protocol.md` & V0.5 release docs | `review_protocol.md:9` typo (`"4"` vs `6` negative queries); `V0.5_ACCEPTANCE_CRITERIA.md`, `V0.5_ENGINEERING_PLAN.md`, `PROGRESS.md`, and `FINAL_VALIDATION_REPORT.md` need reconciliation. | Fixed `review_protocol.md:9`; reconciled all V0.5 release docs and created `FINAL_VALIDATION_REPORT.md`. | Doc & SHA verification | **FIXED** | `d039e3e1` + final doc commit |
-| **REM-09** | **DEFERRED (V0.6)** | `crates/skill-ranking/src/retrieval_backend.rs` | Per-query min-max normalization + `0.33–0.35` floor yields `0.7525–0.9473` `top1_score` on out-of-domain negative queries; `V0.5-AC-08` external blinded annotation not executed. | Explicitly documented as V0.5 known limitation & V0.6 scope; `V0.5-AC-08` remains `NOT VERIFIED`. | `m3-retrieval-eval.json` | **DOCUMENTED** | N/A |
+| **REM-09** | **DEFERRED (V0.6)** | `crates/skill-ranking/src/retrieval_backend.rs` | Per-query min-max normalization + `0.33–0.35` floor yields `0.7525–0.9473` `top1_score` on out-of-domain negative queries; `V0.5-AC-08` external blinded annotation not executed. | Explicitly documented as V0.5 known limitation, tracked in [Issue #8](https://github.com/callmetechnophile/skills/issues/8) for V0.6; `V0.5-AC-08` remains `NOT VERIFIED` with blinded annotation package prepared in `benchmarks/v0.5/annotation_package/`. | `m3-retrieval-eval.json` | **DOCUMENTED** | N/A |
 
 ---
 
@@ -56,3 +56,12 @@
   11. `FINAL_REMEDIATION_AUDIT.md:24`: **FIXED** — qualified `REM-07` (`empty content_sha256` accepted for legacy compatibility).
   12. `V0.5_ACCEPTANCE_CRITERIA.md:16`: **FIXED** — recorded CI evidence against the latest PR head SHA.
   13. `FINAL_VALIDATION_REPORT.md:30`: **FIXED** — reconciled local test counts and per-crate totals against the latest full workspace run.
+
+---
+
+## Post-Merge Follow-Up (`6205709240` -> PR #7 `7e6c8cd9`)
+
+- **Review URL:** `https://github.com/callmetechnophile/skills/pull/6#pullrequestreview-6205709240` (`e5e6bb4a58e01665c2f17ef852b4c5fe49270673`)
+- **Finding:** `crates/skill-lifecycle/src/lib.rs:1513` (Minor) — rollback skipped restoring a pre-existing dangling-symlink backup because `backup_dir.exists()` and `dest_abs_dir.is_dir()` follow symlinks / assume directories.
+- **Resolution (PR #7, merged `7e6c8cd9c4d37457ada638e801335177dac92bb2`):** Replaced `.exists()` / `.is_dir()` checks in rollback, backup restoration, and verification with `path_exists_no_follow` and `remove_path_any`, propagating non-`NotFound` I/O errors; added `test_dangling_symlink_rollback_after_filesystem_replace_failure`, `test_dangling_symlink_rollback_after_ledger_commit_failure`, and `test_dangling_symlink_recovery_after_interrupted_replace_is_idempotent`.
+- **PR #7 CI & CodeRabbit:** CI Run [`47566170022`](https://github.com/callmetechnophile/skills/actions/runs/47566170022) **PASS**; `CodeRabbit` check-run **PASS** (`3m59s`, 0 actionable findings).

@@ -234,3 +234,15 @@
   - `crates/router-core/benches/v05_retrieval_eval.rs`: Returned `ExitCode::from(1)` when `--enforce-live` is passed without `--features onnx`, and filtered `grade > 0` for positive-query classification and recall denominator.
   - Reconciled `M0_BASELINE_AUDIT.md`, `LIFECYCLE_FAILURE_MODEL.md`, `m2-comparison.md`, `m3-retrieval-eval.md`, `FINAL_REMEDIATION_AUDIT.md`, `V0.5_ENGINEERING_PLAN.md`, `V0.5_ACCEPTANCE_CRITERIA.md`, `FINAL_VALIDATION_REPORT.md`, and `PROGRESS.md`.
 - **Local Validation (post-fix):** `fmt` PASS, `check` PASS, `clippy --all-targets --all-features -- -D warnings` PASS, `build` PASS, `test --workspace` (`84` passed, `0` failed, `1` ignored), `--features onnx` (`skill-ranking` `9` passed + `1` `--ignored` parity; `router-cli` `1` passed + `1` `--ignored` offline determinism), `npm run test:legacy-archive` (`33/33` PASS).
+
+---
+
+## Iteration 12 — Post-Merge Dangling-Symlink Fix (PR #7), Annotation Package & V0.5 Release Decision (`2026-12-06`)
+
+- **Task:** `V0.5-POST-MERGE-CLOSURE`
+- **Status:** **COMPLETE (Engineering merged; `V0.5-AC-08` `NOT VERIFIED`; `v0.5.0` untagged)**
+- **PR #6 Merge:** Squash-merged into `main` at `e29d41b88ea494908c1b5bfb33b210d9f12da8e3` under the PR #6-only owner-authorized review exception; Issue #5 closed (`COMPLETED`).
+- **Workstream A/B (PR #7 -> `main` @ `7e6c8cd9c4d37457ada638e801335177dac92bb2`):** Fixed dangling-symlink rollback & verification in `crates/skill-lifecycle/src/lib.rs` (`path_exists_no_follow` / `remove_path_any`), added 3 regression tests, verified local gates (`fmt`, `check`, `clippy`, `build`, `test --workspace`, `--features onnx`, `npm run test:legacy-archive` `33/33`), CI Run [`47566170022`](https://github.com/callmetechnophile/skills/actions/runs/47566170022) **PASS**, and `CodeRabbit` check-run **PASS** (`3m59s`, 0 findings).
+- **Workstream C (Annotation Package):** Built `benchmarks/v0.5/annotation_package/` (`ANNOTATOR_INSTRUCTIONS.md`, `build_annotation_package.py`, `score_annotations.py`, `blinded_candidates.json` for `96` queries / `532` pairs, `reviewer_a_template.csv`, `reviewer_b_template.csv`). `V0.5-AC-08` remains `NOT VERIFIED` pending external reviewers.
+- **Workstream D (V0.6 Confidence Calibration):** Opened [Issue #8](https://github.com/callmetechnophile/skills/issues/8) documenting per-query min-max normalization over-scoring (`0.7525–0.9473` on negative queries).
+- **Workstream E (Release Decision):** Reconciled `CHANGELOG.md` and `docs/release/v0.5/` reports; left `v0.5.0` untagged per Case B until external annotation is completed or an engineering-only tag is explicitly authorized.

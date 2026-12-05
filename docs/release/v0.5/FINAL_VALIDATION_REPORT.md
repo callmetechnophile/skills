@@ -24,8 +24,8 @@
 - `cargo +stable-x86_64-pc-windows-gnu check --workspace`: **PASS**
 - `cargo +stable-x86_64-pc-windows-gnu clippy --workspace --all-targets --all-features -- -D warnings`: **PASS**
 - `cargo +stable-x86_64-pc-windows-gnu build --workspace`: **PASS**
-- `cargo +stable-x86_64-pc-windows-gnu test --workspace`: **PASS** (`86` passed, `0` failed, `1` ignored requiring `--features onnx`)
-  - `skill-lifecycle`: `29/29` unit + `1/1` `m0_concurrency_repro` + `5/5` `m1_durability_tests` (`35/35`)
+- `cargo +stable-x86_64-pc-windows-gnu test --workspace`: **PASS** (`89` passed, `0` failed, `1` ignored requiring `--features onnx`; `3` new dangling-symlink tests pass on Unix and gracefully skip on Windows without Developer Mode)
+  - `skill-lifecycle`: `32/32` unit + `1/1` `m0_concurrency_repro` + `5/5` `m1_durability_tests` (`38/38`)
   - `router-core`: `7/7`
   - `router-cli`: `5/5` (`cli_integration`) + `1/1` (`offline_onnx_integration`, `1` ignored) (`6/6`)
   - Remaining crates (`agent-orchestrator` `2`, `execution-engine` `2`, `issue-analyzer` `2`, `runtime-adapters` `1`, `skill-activation` `6`, `skill-discovery` `7`, `skill-ranking` `9`, `skill-registry` `3`, `skill-security` `3`, `task-intelligence` `3`): `38/38`
@@ -81,4 +81,13 @@
 - **Explicit Owner Authorization:** On `2026-12-06`, the repository owner explicitly authorized merging PR #6 into `main` without an independent human approval as a **PR #6-only review-process exception** (not changing the repository's normal review policy).
 - **Automated Review Evidence:** CodeRabbit automated reviews [`6205063360`](https://github.com/callmetechnophile/skills/pull/6#pullrequestreview-6205063360) and [`6205443973`](https://github.com/callmetechnophile/skills/pull/6#pullrequestreview-6205443973) are recorded strictly as **automated review evidence**, never as independent human approval.
 - **Branch Protection:** `main` has no active branch-protection rulesets blocking an owner-authorized merge.
-- **`V0.5-AC-08` Separation:** Engineering merge proceeds under this exception while external blinded human annotation (`V0.5-AC-08`) remains **`NOT VERIFIED`**.
+- **`V0.5-AC-08` Separation:** Engineering merges (PR #6 `e29d41b88ea494908c1b5bfb33b210d9f12da8e3` and follow-up PR #7 `7e6c8cd9c4d37457ada638e801335177dac92bb2`) proceeded under this exception while external blinded human annotation (`V0.5-AC-08`) remains **`NOT VERIFIED`**.
+
+---
+
+## 7. Post-Merge Follow-Up (PR #7), Annotation Package & Release Tagging Decision
+
+- **PR #7 (`fix/v0.5-dangling-symlink-rollback` -> `main` @ `7e6c8cd9c4d37457ada638e801335177dac92bb2`):** Fixed dangling-symlink rollback/verification (`path_exists_no_follow` / `remove_path_any`) and added 3 regression tests. CI Run [`47566170022`](https://github.com/callmetechnophile/skills/actions/runs/47566170022) **PASS**; `CodeRabbit` check-run **PASS** (`3m59s`, 0 findings).
+- **Workstream C (`benchmarks/v0.5/annotation_package/`):** Built reproducible blinded annotation package (`96` queries, `532` candidate pairs, `seed = 20261206`), `ANNOTATOR_INSTRUCTIONS.md`, `reviewer_a_template.csv`, `reviewer_b_template.csv`, and `score_annotations.py` (raw agreement, Cohen's $\kappa$, Krippendorff's $\alpha$, adjudication export). External human reviewers have not yet executed grading (`V0.5-AC-08: NOT VERIFIED`).
+- **Workstream D (V0.6 Retrieval Confidence):** Tracked out-of-domain negative-query confidence over-scoring (`0.7525–0.9473`) in [Issue #8](https://github.com/callmetechnophile/skills/issues/8) without altering V0.5 default retrieval behavior.
+- **`v0.5.0` Tagging Decision (Case B):** **`v0.5.0` tag NOT created.** Engineering work is complete on `main`, but independent human annotation (`V0.5-AC-08`) remains unverified.

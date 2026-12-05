@@ -2,6 +2,22 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.5.0-untagged] - 2026-12-06 (PR #6 `e29d41b8`, PR #7 `7e6c8cd9`)
+
+> **Release Status:** Engineering milestones M0–M3 and post-merge dangling-symlink hardening are merged on `main`, but **`v0.5.0` remains untagged** pending independent human annotation (`V0.5-AC-08: NOT VERIFIED`).
+
+### Added
+- **Cross-Process Lifecycle Locking & Crash Recovery (`skill-lifecycle`):** Added `fd-lock` advisory locking (`<ledger>.lock`, 10 s bounded timeout), Stage 8 TOCTOU re-validation, `.skill-router-tx.json` (`Prepared` / `Committed` / `RolledBack`) intent recovery, `path_exists_no_follow` / `remove_path_any` dangling-symlink & Windows directory-symlink handling, and multi-process / child-`kill()` / symlink rollback regression tests.
+- **Bounded Cold ONNX Indexing (`skill-ranking`, `router-core`):** Added dynamic per-batch `seq_len` padding, `DEFAULT_INDEX_BATCH_SIZE = 16`, and streaming SQLite embedding upserts (`m2-cold-onnx-bounded.json`: `173.21 MB` peak RSS, `-84.5%` vs `1,114.54 MB` M0 baseline; `43.91 texts/s`; `73.83 s` combined cold embedding + SQLite persistence).
+- **Expanded Evaluation & Blinded Annotation Package (`benchmarks/v0.5/`):** Added `real_queries_v3.json` (`96` queries: `60` `tune`, `36` held-out `eval`, `SHA-256: 57d0e7f964bd6676a7ae883ddf50cd6fdbe269681b5dbbdb32fe8e82269d9fe3`), `review_protocol.md`, `v05_retrieval_eval`, and `benchmarks/v0.5/annotation_package/` (`ANNOTATOR_INSTRUCTIONS.md`, `build_annotation_package.py`, `score_annotations.py`, `blinded_candidates.json`, `reviewer_a_template.csv`, `reviewer_b_template.csv`).
+
+### Fixed
+- **Post-Merge Dangling-Symlink Rollback (`skill-lifecycle`, PR #7 `7e6c8cd9`):** Replaced `.exists()` / `.is_dir()` checks in rollback, backup restoration, and verification with `path_exists_no_follow` and `remove_path_any`, propagating non-`NotFound` I/O errors and adding cross-platform symlink rollback/recovery regression tests.
+
+### Deferred (V0.6)
+- **Absolute Retrieval Confidence & Out-of-Domain Abstention (Issue #8):** Tracked for V0.6 because per-query min-max normalization in `HybridCalibrated` assigns `0.7525–0.9473` `top1_score` to out-of-domain negative queries.
+- **Independent Blinded Human Annotation (`V0.5-AC-08`):** Remains **`NOT VERIFIED`** until `>= 2` external human reviewers complete `benchmarks/v0.5/annotation_package/`.
+
 ## [0.4.0] - 2026-12-03 (feat/v0.4-enterprise-local-models)
 
 ### Added
