@@ -1233,7 +1233,8 @@ impl InstalledTracker {
             .collect();
         let calculated_hash = compute_entries_sha256(&entries_for_hash);
 
-        // Stage 6: Check existing installation before filesystem mutation
+        // Stage 6: Recover any pending crashed transaction, then check existing installation
+        self.recover()?;
         let skills_base_dir = self.root_dir.join(".agents").join("skills");
         std::fs::create_dir_all(&skills_base_dir)?;
 
@@ -2990,6 +2991,64 @@ mod tests {
             tracker.install_skill_with_hooks(&opts, hooks).await,
             Err(LifecycleError::InvalidCommitSha(_))
         ));
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[tokio::test]
+    async fn test_install_skill_recovers_prepared_tx_before_stage6_overwrite_check() {
+        let temp_dir =
+            std::env::temp_dir().join(format!("test_stage6_recover_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&temp_dir).unwrap();
+        let tracker = create_test_tracker(&temp_dir);
+
+        // Simulate a prior fresh install that crashed in Prepared state right after
+        // FilesystemReplace (uncommitted dest_dir exists on disk, no ledger entry yet).
+        let dest_dir = temp_dir.join(".agents/skills/demo");
+        std::fs::create_dir_all(&dest_dir).unwrap();
+        std::fs::write(dest_dir.join("SKILL.md"), "# Uncommitted crashed content\n").unwrap();
+
+        let tx_id = uuid::Uuid::new_v4().to_string();
+        let pending = PendingTx {
+            tx_id: tx_id.clone(),
+            stage: TxStage::Prepared,
+            skill_id: "owner/repo:skills/demo".to_string(),
+            dest_rel_dir: ".agents/skills/demo".to_string(),
+            staging_rel_dir: format!(".agents/skills/.staging.{}", tx_id),
+            backup_rel_dir: format!(".agents/skills/.backup.{}", tx_id),
+            had_existing_dir: false,
+            expected_hash: "0".repeat(64),
+        };
+        tracker.write_tx_intent_unlocked(&pending).unwrap();
+
+        let opts = InstallOptions {
+            repo: "owner/repo".to_string(),
+            skill: "demo".to_string(),
+            force: false,
+            ..Default::default()
+        };
+        let hooks = TestInstallHooks {
+            commit_sha_fixture: Some("a".repeat(40)),
+            tree_fixture: Some(vec![GitTreeItem {
+                path: "skills/demo/SKILL.md".to_string(),
+                item_type: "blob".to_string(),
+                mode: Some("100644".to_string()),
+                size: Some(42),
+                sha: "0".repeat(40),
+            }]),
+            files_fixture: Some(vec![(
+                "SKILL.md".to_string(),
+                "---\nname: demo\nversion: 1.0.0\n---\n# Clean Demo Skill\n".to_string(),
+            )]),
+            ..Default::default()
+        };
+
+        let installed = tracker.install_skill_with_hooks(&opts, hooks).await.expect(
+            "Stage 6 must recover pending Prepared transaction instead of OverwriteRefused",
+        );
+        assert_eq!(installed.skill_id, "owner/repo:skills/demo");
+        assert!(!tracker.tx_intent_path().exists());
+        assert_eq!(tracker.verify_skills().unwrap().intact, 1);
 
         let _ = std::fs::remove_dir_all(&temp_dir);
     }

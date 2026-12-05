@@ -134,3 +134,19 @@
   - Retrieval dataset remains `provisional-author-curated-blinded-protocol-defined`; metrics are not independently human-validated.
   - Optional Live ONNX Model Verification was skipped in push-triggered CI; Linux network-isolated offline ONNX verification passed.
   - Pull request review and merge approval remain outstanding.
+
+---
+
+## Iteration 7 — Final PR #6 Code Review & Stage 6 Crash-Recovery Fix (`2026-12-05`)
+
+- **Task:** `V0.5-FINAL-PR-REVIEW`
+- **Status:** **PASS**
+- **Confirmed Defect Fixed:**
+  - `crates/skill-lifecycle/src/lib.rs` (`InstalledTracker::install_skill_impl`, Stage 6): `load_ledger()` ran before `recover_pending_transactions_unlocked()`, so re-running `install_skill` (without `--force`) after a crash in `TxStage::Prepared` post-`FilesystemReplace` failed with `OverwriteRefused` instead of recovering. Fixed by invoking `self.recover()?` at the start of Stage 6, with regression test `test_install_skill_recovers_prepared_tx_before_stage6_overwrite_check`.
+- **Local Validation (post-fix):**
+  - `cargo fmt --all -- --check`: PASS
+  - `cargo clippy --workspace --all-targets --all-features -- -D warnings`: PASS
+  - `cargo test --workspace`: `64` passed, `0` failed, `1` ignored (`skill-lifecycle`: `14` unit + `1` `m0_concurrency_repro` + `3` `m1_durability_tests`)
+  - `cargo test -p skill-ranking --features onnx`: `9` passed, `0` failed, `2` ignored; `test_dynamic_seq_len_batch_matches_single_embedding --ignored`: `1` passed
+  - `cargo test -p router-cli --features onnx --test offline_onnx_integration`: `1` passed, `1` ignored; `-- --ignored`: `1` passed
+  - `npm run test:legacy-archive` (`Node v22.22.3`): `33/33` passed
