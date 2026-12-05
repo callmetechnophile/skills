@@ -7,6 +7,7 @@ use thiserror::Error;
 
 pub const MAX_SEQ_LEN: usize = 256;
 pub const MAX_BATCH_SIZE: usize = 64;
+pub const DEFAULT_INDEX_BATCH_SIZE: usize = 16;
 pub const MAX_INPUT_BYTES: usize = 16 * 1024;
 pub const MAX_MODEL_FILE_BYTES: u64 = 512 * 1024 * 1024; // 512 MB upper safety bound
 pub const DEFAULT_MODEL_ID: &str = "sentence-transformers/all-MiniLM-L6-v2";
@@ -414,6 +415,10 @@ impl WordPieceTokenizer {
                 ids.push(id);
                 continue;
             }
+            if word.chars().count() > 200 {
+                ids.push(self.unk_id);
+                continue;
+            }
             let chars: Vec<char> = word.chars().collect();
             let mut start = 0;
             let mut subwords = Vec::new();
@@ -610,15 +615,29 @@ impl EmbeddingProvider for OnnxEmbeddingProvider {
         }
 
         let batch_len = texts.len();
-        let seq_len = self.manifest.max_seq_len;
+        let mut encoded = Vec::with_capacity(batch_len);
+        let mut max_active_len = 1usize;
+        for t in texts {
+            let enc = self.tokenizer.encode(t)?;
+            let active = enc
+                .attention_mask
+                .iter()
+                .take_while(|&&m| m != 0)
+                .count()
+                .max(1);
+            if active > max_active_len {
+                max_active_len = active;
+            }
+            encoded.push(enc);
+        }
+        let seq_len = max_active_len.min(self.manifest.max_seq_len);
         let mut input_ids = Vec::with_capacity(batch_len * seq_len);
         let mut attention_mask = Vec::with_capacity(batch_len * seq_len);
         let mut token_type_ids = Vec::with_capacity(batch_len * seq_len);
-        for t in texts {
-            let enc = self.tokenizer.encode(t)?;
-            input_ids.extend_from_slice(&enc.input_ids);
-            attention_mask.extend_from_slice(&enc.attention_mask);
-            token_type_ids.extend_from_slice(&enc.token_type_ids);
+        for enc in &encoded {
+            input_ids.extend_from_slice(&enc.input_ids[..seq_len]);
+            attention_mask.extend_from_slice(&enc.attention_mask[..seq_len]);
+            token_type_ids.extend_from_slice(&enc.token_type_ids[..seq_len]);
         }
 
         let mut session = self.session.lock().map_err(|_| {
@@ -736,6 +755,10 @@ mod tests {
             tok.encode(&long_str),
             Err(EmbeddingError::InputLimitExceeded(_))
         ));
+
+        let long_unbroken_word = "x".repeat(5000);
+        let enc_long_word = tok.encode(&long_unbroken_word).unwrap();
+        assert_eq!(enc_long_word.input_ids[1], tok.unk_id);
 
         let mut bad = vec![0.5f32, f32::NAN, 0.1];
         assert!(matches!(
@@ -966,6 +989,52 @@ mod tests {
         assert!(matches!(res, Err(EmbeddingError::InferenceFailed(_))));
 
         let _ = fs::remove_dir_all(&temp_dir);
+    }
+
+    #[cfg(feature = "onnx")]
+    #[test]
+    #[ignore = "requires onnxruntime shared library (ORT_DYLIB_PATH) and local all-MiniLM-L6-v2 model"]
+    fn test_dynamic_seq_len_batch_matches_single_embedding() {
+        let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .and_then(|p| p.parent())
+            .expect("workspace root");
+        let model_dir = ModelManager::default_model_dir(repo_root);
+        if !model_dir.exists() {
+            panic!("local model directory not found at {}", model_dir.display());
+        }
+        let provider = OnnxEmbeddingProvider::load(&model_dir).expect("load local ONNX model");
+
+        let short = "rust async tokio";
+        let medium = "postgresql query optimization indexing btree vacuum execution plan and relational schema design";
+        let single_short = provider.embed_one(short).expect("embed_one short");
+        let single_medium = provider.embed_one(medium).expect("embed_one medium");
+        let batched = provider
+            .embed_batch(&[short, medium])
+            .expect("embed_batch [short, medium]");
+        assert_eq!(batched.len(), 2);
+        assert_eq!(batched[0].len(), single_short.len());
+        assert_eq!(batched[1].len(), single_medium.len());
+
+        let max_diff_short = batched[0]
+            .iter()
+            .zip(single_short.iter())
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0f32, f32::max);
+        let max_diff_medium = batched[1]
+            .iter()
+            .zip(single_medium.iter())
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0f32, f32::max);
+
+        assert!(
+            max_diff_short < 1e-5,
+            "short text batch vs single max diff {max_diff_short} >= 1e-5"
+        );
+        assert!(
+            max_diff_medium < 1e-5,
+            "medium text batch vs single max diff {max_diff_medium} >= 1e-5"
+        );
     }
 
     fn uuid_like() -> u128 {
