@@ -1,8 +1,8 @@
 {
-  "package_version": "1.2.0",
-  "builder_version": "1.2.0",
-  "git_commit": "d899b8686ac6b33c90752a24ce43339aa3334e40",
-  "generated_at_utc": "2026-12-05T22:33:48Z",
+  "package_version": "1.3.0",
+  "builder_version": "1.3.0",
+  "git_commit": "a1d44e71800960a10fdb6428c6d10f42b02a4da7",
+  "generated_at_utc": "2026-12-05T23:27:47Z",
   "source_dataset": "benchmarks/v0.5/real_queries_v3.json",
   "source_dataset_sha256": "57d0e7f964bd6676a7ae883ddf50cd6fdbe269681b5dbbdb32fe8e82269d9fe3",
   "evaluation_evidence": "docs/release/v0.5/evidence/m3-retrieval-eval.json",
@@ -21,16 +21,18 @@
     "reviewer/blinded_candidates.json",
     "reviewer/reviewer_a_template.csv",
     "reviewer/reviewer_b_template.csv",
+    "reviewer/single_reviewer_template.csv",
     "private/reconciliation_mapping.json",
     "ANNOTATOR_INSTRUCTIONS.md",
     "README.md"
   ],
   "files_sha256": {
-    "reviewer/blinded_candidates.json": "c420d420358fa2adcb2acfe9a9c8b447058712e3e2f83490889f8cea204f3c88",
+    "reviewer/blinded_candidates.json": "00ece2bef74699a60fc693956af0d97a5113060dcc51cea452513ccd6b87df3f",
     "reviewer/reviewer_a_template.csv": "33c255d180065697f2ed1f4c9bff0f5ce45b17bd15ce04eecd0ca34684d4be55",
     "reviewer/reviewer_b_template.csv": "537f5a3142e2bc28ac328c8e12def8a462992c6253a0324f4c69d97e2f3c418e",
-    "private/reconciliation_mapping.json": "9ea1d04c6c9cb8d8172ef44ae56811aef1c4011763a54e4c04ab3458efa5ace9",
-    "ANNOTATOR_INSTRUCTIONS.md": "93feba6156434aef278b883f72e24d808ad81c1dfc95a615ec4e3d0f95b8ec15",
-    "README.md": "063f87117514a26233a7e43081aeb68299a318623edca99d1d70b0966bbd8c2d"
+    "reviewer/single_reviewer_template.csv": "5806c3a07218beef0d9ba4c4e2bdee5fbe1e65d2499116d542ac61f703365990",
+    "private/reconciliation_mapping.json": "53087696cdf2e70214f88afb8d0549398d1ad2824fe4174285ca6fe139a9bfe0",
+    "ANNOTATOR_INSTRUCTIONS.md": "b505b421568a05620cf17e6b3c44697fea805995130ebc4cd572dfdbdd271796",
+    "README.md": "53904d696447fb4cee002da90ca6c94d415b2eeb63e8c5011ea78d88fd488661"
   }
 }

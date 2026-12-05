@@ -11,7 +11,7 @@ import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 
-PACKAGE_VERSION = "1.2.0"
+PACKAGE_VERSION = "1.3.0"
 DEFAULT_SEED = 20261206
 ROOT = Path(__file__).resolve().parents[3]
 DATASET_PATH = ROOT / "benchmarks" / "v0.5" / "real_queries_v3.json"
@@ -167,7 +167,11 @@ def build_package(
         "notes",
     ]
     tpl_paths = []
-    for reviewer_id, tpl_name in (("reviewer_a", "reviewer_a_template.csv"), ("reviewer_b", "reviewer_b_template.csv")):
+    for reviewer_id, tpl_name in (
+        ("reviewer_a", "reviewer_a_template.csv"),
+        ("reviewer_b", "reviewer_b_template.csv"),
+        ("reviewer_single", "single_reviewer_template.csv"),
+    ):
         tpl_path = reviewer_dir / tpl_name
         with tpl_path.open("w", newline="", encoding="utf-8") as f:
             writer = csv.DictWriter(f, fieldnames=fieldnames)
@@ -203,6 +207,7 @@ def build_package(
         "reviewer/blinded_candidates.json",
         "reviewer/reviewer_a_template.csv",
         "reviewer/reviewer_b_template.csv",
+        "reviewer/single_reviewer_template.csv",
         "private/reconciliation_mapping.json",
     ]
     for doc_name in ("ANNOTATOR_INSTRUCTIONS.md", "README.md"):
