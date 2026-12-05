@@ -62,6 +62,7 @@ pub enum LifecycleError {
 enum TxStage {
     Prepared,
     Committed,
+    RolledBack,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -186,6 +187,7 @@ enum FailStage {
     LedgerCommit,
     RollbackDestRemove,
     RollbackBackupRestore,
+    RollbackJournalDelete,
 }
 
 #[cfg(test)]
@@ -527,6 +529,14 @@ impl InstalledTracker {
         let staging_dir = self.root_dir.join(&staging_rel);
         let backup_dir = self.root_dir.join(&backup_rel);
 
+        if tx.stage == TxStage::RolledBack {
+            if staging_dir.exists() {
+                std::fs::remove_dir_all(&staging_dir)?;
+            }
+            std::fs::remove_file(&tx_path)?;
+            return Ok(());
+        }
+
         let ledger = self.load_ledger_unlocked()?;
         let committed_in_ledger = ledger
             .installed
@@ -579,16 +589,25 @@ impl InstalledTracker {
         }
 
         // Pre-commit crash recovery: never silently bless unverified content
-        if dest_dir.exists() {
-            let _ = std::fs::remove_dir_all(&dest_dir);
-        }
-        if tx.had_existing_dir && backup_dir.exists() {
-            std::fs::rename(&backup_dir, &dest_dir)?;
+        if tx.had_existing_dir {
+            if backup_dir.exists() {
+                if dest_dir.exists() {
+                    std::fs::remove_dir_all(&dest_dir)?;
+                }
+                std::fs::rename(&backup_dir, &dest_dir)?;
+            }
+        } else if dest_dir.exists() {
+            std::fs::remove_dir_all(&dest_dir)?;
         }
         if staging_dir.exists() {
-            let _ = std::fs::remove_dir_all(&staging_dir);
+            std::fs::remove_dir_all(&staging_dir)?;
         }
-        let _ = std::fs::remove_file(&tx_path);
+        let rolled_back_tx = PendingTx {
+            stage: TxStage::RolledBack,
+            ..tx
+        };
+        self.write_tx_intent_unlocked(&rolled_back_tx)?;
+        std::fs::remove_file(&tx_path)?;
         Ok(())
     }
 
@@ -1465,6 +1484,7 @@ impl InstalledTracker {
                 Some(FailStage::LedgerCommit)
                     | Some(FailStage::RollbackDestRemove)
                     | Some(FailStage::RollbackBackupRestore)
+                    | Some(FailStage::RollbackJournalDelete)
             ) {
                 Err(LifecycleError::Io(std::io::Error::other(
                     "Injected LedgerCommit failure",
@@ -1542,7 +1562,45 @@ impl InstalledTracker {
                 }
 
                 if rollback_notes.is_empty() {
-                    let _ = std::fs::remove_file(self.tx_intent_path());
+                    let rolled_back_tx = PendingTx {
+                        stage: TxStage::RolledBack,
+                        ..pending_tx
+                    };
+                    if let Err(je) = self.write_tx_intent_unlocked(&rolled_back_tx) {
+                        return Err(LifecycleError::TransactionFailed {
+                            stage: "LedgerCommitJournalCleanupFailed".to_string(),
+                            message: format!(
+                                "Ledger commit failed ({}) and filesystem rolled back, but failed to mark journal '{}' as RolledBack for tx '{}': {}",
+                                e,
+                                self.tx_intent_path().display(),
+                                tx_id,
+                                je
+                            ),
+                        });
+                    }
+                    #[cfg(test)]
+                    let rm_tx_res = if hooks.fail_stage == Some(FailStage::RollbackJournalDelete) {
+                        Err(std::io::Error::other(
+                            "Injected RollbackJournalDelete failure",
+                        ))
+                    } else {
+                        std::fs::remove_file(self.tx_intent_path())
+                    };
+                    #[cfg(not(test))]
+                    let rm_tx_res = std::fs::remove_file(self.tx_intent_path());
+
+                    if let Err(rm_err) = rm_tx_res {
+                        return Err(LifecycleError::TransactionFailed {
+                            stage: "LedgerCommitJournalCleanupFailed".to_string(),
+                            message: format!(
+                                "Ledger commit failed ({}) and filesystem rolled back, but failed to remove RolledBack journal '{}' for tx '{}': {}",
+                                e,
+                                self.tx_intent_path().display(),
+                                tx_id,
+                                rm_err
+                            ),
+                        });
+                    }
                     return Err(LifecycleError::TransactionFailed {
                         stage: "LedgerCommit".to_string(),
                         message: format!("Ledger commit failed (filesystem rolled back): {}", e),
@@ -3300,6 +3358,63 @@ mod tests {
         tracker.recover().unwrap();
         assert!(!tracker.tx_intent_path().exists());
         assert!(!backup_dir.exists());
+        assert_eq!(compute_directory_sha256(&dest_dir).unwrap(), v1_hash);
+        assert_eq!(tracker.verify_skills().unwrap().intact, 1);
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[tokio::test]
+    async fn test_rollback_journal_delete_failure_preserves_restored_install_and_recovers_idempotently(
+    ) {
+        let temp_dir =
+            std::env::temp_dir().join(format!("test_rb_jdel_fail_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&temp_dir).unwrap();
+        let tracker = create_test_tracker(&temp_dir);
+        let v1_hash = seed_existing_v1_skill(&temp_dir, &tracker);
+
+        let opts = InstallOptions {
+            repo: "owner/repo".to_string(),
+            skill: "demo".to_string(),
+            ..Default::default()
+        };
+        let mut hooks = v2_install_hooks();
+        hooks.fail_stage = Some(FailStage::RollbackJournalDelete);
+
+        let err = tracker
+            .install_skill_with_hooks(&opts, hooks)
+            .await
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            LifecycleError::TransactionFailed { ref stage, ref message }
+                if stage == "LedgerCommitJournalCleanupFailed"
+                && message.contains("Injected LedgerCommit failure")
+                && message.contains("Injected RollbackJournalDelete failure")
+                && message.contains(".skill-router-tx.json")
+        ));
+
+        // 1. Original V1 installation is intact and backup was consumed
+        let dest_dir = temp_dir.join(".agents/skills/demo");
+        assert_eq!(compute_directory_sha256(&dest_dir).unwrap(), v1_hash);
+        assert_eq!(tracker.verify_skills().unwrap().intact, 1);
+
+        // 2. Journal remains on disk and is explicitly marked RolledBack
+        assert!(tracker.tx_intent_path().exists());
+        let pending: PendingTx =
+            serde_json::from_str(&std::fs::read_to_string(tracker.tx_intent_path()).unwrap())
+                .unwrap();
+        assert_eq!(pending.stage, TxStage::RolledBack);
+        assert!(!temp_dir.join(&pending.backup_rel_dir).exists());
+
+        // 3. Subsequent recover() cleans up the RolledBack journal without deleting V1
+        tracker.recover().unwrap();
+        assert!(!tracker.tx_intent_path().exists());
+        assert_eq!(compute_directory_sha256(&dest_dir).unwrap(), v1_hash);
+        assert_eq!(tracker.verify_skills().unwrap().intact, 1);
+
+        // 4. Repeated recover() is idempotent
+        tracker.recover().unwrap();
         assert_eq!(compute_directory_sha256(&dest_dir).unwrap(), v1_hash);
         assert_eq!(tracker.verify_skills().unwrap().intact, 1);
 
