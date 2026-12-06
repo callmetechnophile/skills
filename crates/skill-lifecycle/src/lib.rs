@@ -628,6 +628,9 @@ impl InstalledTracker {
         }
 
         if tx.operation == TxOperation::Remove {
+            let canon_root = std::fs::canonicalize(&self.root_dir)?;
+            self.validate_ancestor_containment(&canon_root, &dest_rel)?;
+            self.validate_ancestor_containment(&canon_root, &backup_rel)?;
             let ledger = self.load_ledger_unlocked()?;
             let still_in_ledger = ledger.installed.iter().any(|s| s.skill_id == tx.skill_id);
             if still_in_ledger {
@@ -1087,6 +1090,50 @@ impl InstalledTracker {
         self.uninstall_skill_impl(skill_id_or_name, hooks)
     }
 
+    /// Validates a removal target without mutating the ledger or filesystem (used by `--dry-run`).
+    pub fn plan_uninstall(&self, skill_id_or_name: &str) -> Result<InstalledSkill, LifecycleError> {
+        self.with_shared_lock(|| {
+            let ledger = self.load_ledger_unlocked()?;
+            let entry = ledger
+                .installed
+                .iter()
+                .find(|s| s.skill_id == skill_id_or_name)
+                .or_else(|| ledger.installed.iter().find(|s| s.name == skill_id_or_name))
+                .cloned()
+                .ok_or_else(|| {
+                    LifecycleError::InstallationFailed(format!(
+                        "Installed skill '{}' not found in .installed-skills.json.",
+                        skill_id_or_name
+                    ))
+                })?;
+            let _ = self.validate_removal_target(&entry.installation_path)?;
+            Ok(entry)
+        })
+    }
+
+    fn validate_ancestor_containment(
+        &self,
+        canon_root: &Path,
+        rel_dir: &str,
+    ) -> Result<(), LifecycleError> {
+        let mut cursor = self.root_dir.clone();
+        let parts: Vec<&str> = rel_dir.split('/').collect();
+        for part in parts.iter().take(parts.len().saturating_sub(1)) {
+            cursor.push(part);
+            if Self::path_exists_no_follow(&cursor)? {
+                let canon_anc = std::fs::canonicalize(&cursor)?;
+                if !canon_anc.starts_with(canon_root) {
+                    return Err(LifecycleError::InvalidPath(format!(
+                        "Refusing to traverse ancestor '{}' outside workspace root '{}'.",
+                        cursor.display(),
+                        canon_root.display()
+                    )));
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn validate_removal_target(
         &self,
         raw_rel_path: &str,
@@ -1097,21 +1144,7 @@ impl InstalledTracker {
 
         // Validate every existing ancestor between root_dir and dest_dir stays inside canon_root
         // (catches symlinked intermediate directories pointing outside the workspace).
-        let mut cursor = self.root_dir.clone();
-        let parts: Vec<&str> = rel_dir.split('/').collect();
-        for part in parts.iter().take(parts.len().saturating_sub(1)) {
-            cursor.push(part);
-            if Self::path_exists_no_follow(&cursor)? {
-                let canon_anc = std::fs::canonicalize(&cursor)?;
-                if !canon_anc.starts_with(&canon_root) {
-                    return Err(LifecycleError::InvalidPath(format!(
-                        "Refusing to traverse ancestor '{}' outside workspace root '{}'.",
-                        cursor.display(),
-                        canon_root.display()
-                    )));
-                }
-            }
-        }
+        self.validate_ancestor_containment(&canon_root, &rel_dir)?;
 
         let existed = Self::path_exists_no_follow(&dest_dir)?;
         if existed {
@@ -1183,8 +1216,17 @@ impl InstalledTracker {
             let (rel_dir, dest_dir, had_existing_dir) =
                 self.validate_removal_target(&target_entry.installation_path)?;
 
+            let canon_root = std::fs::canonicalize(&self.root_dir)?;
             let tx_id = uuid::Uuid::new_v4().to_string();
-            let backup_rel_dir = format!(".agents/skills/.remove-backup.{}", tx_id);
+            let backup_rel_dir = match Path::new(&rel_dir).parent() {
+                Some(p) if !p.as_os_str().is_empty() => format!(
+                    "{}/.remove-backup.{}",
+                    p.to_string_lossy().replace('\\', "/"),
+                    tx_id
+                ),
+                _ => format!(".remove-backup.{}", tx_id),
+            };
+            self.validate_ancestor_containment(&canon_root, &backup_rel_dir)?;
             let backup_dir = self.root_dir.join(&backup_rel_dir);
 
             let pending_tx = PendingTx {
@@ -5044,6 +5086,142 @@ mod tests {
         assert_eq!(tracker.list_skills().unwrap().len(), 1);
         assert!(skill_dir.join("SKILL.md").is_file());
         assert!(!tracker.tx_intent_path().exists());
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_uninstall_skill_rejects_symlinked_agents_ancestor_and_preserves_ledger() {
+        let temp_dir =
+            std::env::temp_dir().join(format!("test_uninstall_sym_anc_{}", uuid::Uuid::new_v4()));
+        let workspace = temp_dir.join("workspace");
+        let external = temp_dir.join("external_skills");
+        let ext_demo = external.join("demo");
+        std::fs::create_dir_all(workspace.join(".agents")).unwrap();
+        std::fs::create_dir_all(&ext_demo).unwrap();
+        std::fs::write(ext_demo.join("SKILL.md"), "# Keep External\n").unwrap();
+
+        let agents_skills_link = workspace.join(".agents/skills");
+        if !create_dangling_symlink_for_test(&external, &agents_skills_link) {
+            let _ = std::fs::remove_dir_all(&temp_dir);
+            return;
+        }
+
+        let tracker = create_test_tracker(&workspace);
+        let entry = InstalledSkill {
+            skill_id: "owner/repo:demo".to_string(),
+            name: "demo".to_string(),
+            version: "1.0.0".to_string(),
+            source: "owner/repo".to_string(),
+            commit_sha: "abc1234".to_string(),
+            license: "Apache-2.0".to_string(),
+            installation_path: ".agents/skills/demo".to_string(),
+            target_agent: "antigravity".to_string(),
+            content_hash: "0".repeat(64),
+            trust_status: "APPROVED".to_string(),
+            installed_at: Utc::now(),
+            last_verification: Utc::now(),
+            last_tx_id: None,
+        };
+        tracker
+            .save_ledger_unlocked(LedgerFile {
+                schema_version: "1.0".to_string(),
+                last_updated: Utc::now(),
+                installed: vec![entry],
+            })
+            .unwrap();
+
+        let res = tracker.uninstall_skill("owner/repo:demo");
+        assert!(
+            matches!(res, Err(LifecycleError::InvalidPath(_))),
+            "expected InvalidPath: {res:?}"
+        );
+        assert_eq!(tracker.list_skills().unwrap().len(), 1);
+        assert!(ext_demo.join("SKILL.md").is_file());
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_uninstall_skill_uses_same_parent_backup_when_agents_skills_is_external_symlink() {
+        let temp_dir = std::env::temp_dir().join(format!(
+            "test_uninstall_same_parent_{}",
+            uuid::Uuid::new_v4()
+        ));
+        let workspace = temp_dir.join("workspace");
+        let external = temp_dir.join("external_skills");
+        let skill_dir = workspace.join("skills/community/demo");
+        std::fs::create_dir_all(workspace.join(".agents")).unwrap();
+        std::fs::create_dir_all(&external).unwrap();
+        std::fs::create_dir_all(&skill_dir).unwrap();
+        std::fs::write(skill_dir.join("SKILL.md"), "# Local Community\n").unwrap();
+
+        let agents_skills_link = workspace.join(".agents/skills");
+        if !create_dangling_symlink_for_test(&external, &agents_skills_link) {
+            let _ = std::fs::remove_dir_all(&temp_dir);
+            return;
+        }
+
+        let tracker = create_test_tracker(&workspace);
+        let entry = InstalledSkill {
+            skill_id: "community-demo".to_string(),
+            name: "demo".to_string(),
+            version: "1.0.0".to_string(),
+            source: "local".to_string(),
+            commit_sha: "abc1234".to_string(),
+            license: "Apache-2.0".to_string(),
+            installation_path: "skills/community/demo".to_string(),
+            target_agent: "antigravity".to_string(),
+            content_hash: compute_directory_sha256(&skill_dir).unwrap(),
+            trust_status: "APPROVED".to_string(),
+            installed_at: Utc::now(),
+            last_verification: Utc::now(),
+            last_tx_id: None,
+        };
+        tracker.record_installation(entry, false).unwrap();
+
+        let report = tracker.uninstall_skill("community-demo").unwrap();
+        assert!(report.removed_from_ledger);
+        assert!(report.removed_from_disk);
+        assert!(!skill_dir.exists());
+        // External symlink target must remain completely untouched.
+        assert_eq!(std::fs::read_dir(&external).unwrap().count(), 0);
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_plan_uninstall_matches_uninstall_validation() {
+        let temp_dir =
+            std::env::temp_dir().join(format!("test_plan_uninstall_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&temp_dir).unwrap();
+        let tracker = create_test_tracker(&temp_dir);
+        let bad_entry = InstalledSkill {
+            skill_id: "owner/repo:bad".to_string(),
+            name: "bad".to_string(),
+            version: "1.0.0".to_string(),
+            source: "owner/repo".to_string(),
+            commit_sha: "abc1234".to_string(),
+            license: "Apache-2.0".to_string(),
+            installation_path: "../outside".to_string(),
+            target_agent: "antigravity".to_string(),
+            content_hash: "0".repeat(64),
+            trust_status: "APPROVED".to_string(),
+            installed_at: Utc::now(),
+            last_verification: Utc::now(),
+            last_tx_id: None,
+        };
+        tracker
+            .save_ledger_unlocked(LedgerFile {
+                schema_version: "1.0".to_string(),
+                last_updated: Utc::now(),
+                installed: vec![bad_entry],
+            })
+            .unwrap();
+
+        let res = tracker.plan_uninstall("owner/repo:bad");
+        assert!(matches!(res, Err(LifecycleError::InvalidPath(_))));
+        assert_eq!(tracker.list_skills().unwrap().len(), 1);
 
         let _ = std::fs::remove_dir_all(&temp_dir);
     }

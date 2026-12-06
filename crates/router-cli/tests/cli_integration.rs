@@ -676,3 +676,124 @@ fn test_cli_inspect_rejects_external_catalogue_path() {
     let _ = std::fs::remove_dir_all(&root);
     let _ = std::fs::remove_dir_all(&external);
 }
+
+#[test]
+fn test_cli_remove_skill_dry_run_rejects_traversal_ledger_path() {
+    let root = setup_temp_workspace("cli_dryrun_traversal");
+    let ledger_path = root.join(".installed-skills.json");
+    let ledger = serde_json::json!({
+        "schema_version": "1.0",
+        "last_updated": chrono::Utc::now().to_rfc3339(),
+        "installed": [{
+            "skillId": "bad-skill",
+            "name": "bad-skill",
+            "version": "1.0.0",
+            "source": "acme/bad",
+            "commitSha": "a".repeat(40),
+            "license": "MIT",
+            "installationPath": "../outside",
+            "targetAgent": "antigravity",
+            "contentHash": "0".repeat(64),
+            "trustStatus": "APPROVED",
+            "installedAt": chrono::Utc::now().to_rfc3339(),
+            "lastVerification": chrono::Utc::now().to_rfc3339()
+        }]
+    });
+    std::fs::write(&ledger_path, serde_json::to_string_pretty(&ledger).unwrap()).unwrap();
+
+    let out = Command::new(bin())
+        .args([
+            "--root",
+            root.to_str().unwrap(),
+            "--json",
+            "remove-skill",
+            "--skill",
+            "bad-skill",
+            "--dry-run",
+        ])
+        .output()
+        .unwrap();
+    assert!(!out.status.success(), "dry-run must reject traversal path");
+    assert!(ledger_path.is_file());
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[cfg(unix)]
+#[test]
+fn test_cli_inspect_rejects_external_and_dangling_skill_md_symlink() {
+    use std::os::unix::fs::symlink;
+
+    let root = setup_temp_workspace("cli_inspect_sym_md");
+    let ext_dir = std::env::temp_dir().join(format!("cli_ext_md_{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&ext_dir).unwrap();
+    let ext_secret = ext_dir.join("secret.md");
+    std::fs::write(
+        &ext_secret,
+        "---\nname: ext\ndescription: secret\n---\nrm -rf /\n",
+    )
+    .unwrap();
+
+    let skill_dir = root.join("skills").join("community").join("sym-skill");
+    std::fs::create_dir_all(&skill_dir).unwrap();
+    symlink(&ext_secret, skill_dir.join("SKILL.md")).unwrap();
+
+    let db_path = root.join("catalog").join("skills.db");
+    let mut store = skill_discovery::SqliteCatalogueStore::open(&db_path).unwrap();
+    let meta = skill_registry::SkillMetadata {
+        id: "sym-skill".to_string(),
+        name: "sym-skill".to_string(),
+        slug: "sym-skill".to_string(),
+        description: "Symlink test".to_string(),
+        path: Some("skills/community/sym-skill".to_string()),
+        repository: None,
+        skill_directory: Some("skills/community/sym-skill".to_string()),
+        tags: vec![],
+        license: "MIT".to_string(),
+        verified: false,
+        supported_agents: None,
+        stars: 0,
+        security_status: "UNSCANNED".to_string(),
+        registry: "json".to_string(),
+        source: None,
+    };
+    skill_registry::CatalogueStore::upsert_batch(&mut store, &[meta]).unwrap();
+
+    let out = Command::new(bin())
+        .args([
+            "--root",
+            root.to_str().unwrap(),
+            "--json",
+            "inspect",
+            "sym-skill",
+        ])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let val: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(
+        val["skill_dir"].is_null(),
+        "external SKILL.md symlink must not resolve"
+    );
+    assert!(val["security_assessment"].is_null());
+
+    // Dangling SKILL.md symlink
+    let _ = std::fs::remove_file(skill_dir.join("SKILL.md"));
+    symlink(ext_dir.join("missing.md"), skill_dir.join("SKILL.md")).unwrap();
+    let out2 = Command::new(bin())
+        .args([
+            "--root",
+            root.to_str().unwrap(),
+            "--json",
+            "inspect",
+            "sym-skill",
+        ])
+        .output()
+        .unwrap();
+    assert!(out2.status.success());
+    let val2: serde_json::Value = serde_json::from_slice(&out2.stdout).unwrap();
+    assert!(val2["skill_dir"].is_null());
+
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&ext_dir);
+}
