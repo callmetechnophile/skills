@@ -188,6 +188,7 @@ Inspect all options via `cargo run -p skill-router -- --help` (or `skill-router 
 
 ### Global Options & Terminal Output
 - `--root <ROOT>`: Workspace root directory (default: `.`)
+- `--config <CONFIG>`: Path to `skill-router.config.json`
 - `--json`: Emit machine-readable JSON (disables ANSI colors)
 - `--workflow <WORKFLOW>`: `auto`, `single`, or `multi` (default: `auto`)
 - `--agent <AGENT>`: Target agent runtime (default: `antigravity`)
@@ -195,7 +196,7 @@ Inspect all options via `cargo run -p skill-router -- --help` (or `skill-router 
 - `-h, --help`, `-V, --version`
 - **TTY & Color Behavior (`IsTerminal` + `NO_COLOR`):** Interactive terminals receive clean ANSI-colored headings/status labels; piped/redirected output, `--json`, and runs with `NO_COLOR` set emit plain uncolored text.
 
-### Available Subcommands (18)
+### Available Subcommands (20)
 - `sort`: Execute mandatory sort-the-issue triage
 - `route`: Route task through triage, ranking, security, and activation planning (also default when positional `TASK_WORDS` are passed)
 - `find`: Find and rank skills across local and remote registries
@@ -214,6 +215,8 @@ Inspect all options via `cargo run -p skill-router -- --help` (or `skill-router 
 - `recover`: Run `.skill-router-tx.json` lifecycle crash recovery explicitly and report before/after journal status
 - `check-updates` (alias `update-skills`): Read-only upstream update check
 - `doctor`: Run non-destructive workspace, catalogue, lifecycle, and ONNX runtime diagnostics
+- `config`: Validate or display unified `skill-router.config.json` configuration (`validate`, `show`)
+- `launch`: Execute an authorized external runtime or bundle (requires `allowExternalExecution` + `--authorize`)
 
 ### Minimal End-to-End Example
 ```bash

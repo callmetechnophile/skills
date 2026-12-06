@@ -151,8 +151,10 @@ impl DirectoryResolver {
                 let dir_path = if path_lower == "skill.md" {
                     ".".to_string()
                 } else {
-                    let end_idx = item.path.len() - "/skill.md".len();
-                    item.path[..end_idx].to_string()
+                    item.path
+                        .rsplit_once('/')
+                        .map(|(dir, _)| dir.to_string())
+                        .unwrap_or_else(|| ".".to_string())
                 };
 
                 let basename = if dir_path == "." {
@@ -1045,12 +1047,55 @@ impl RegistryProvider for InstalledRegistry {
         let rel_path = entry
             .installation_path
             .ok_or_else(|| RegistryError::NotFound(id.to_string()))?;
-        let skill_dir = self.root_dir.join(&rel_path);
-        let full_path = skill_dir.join("SKILL.md");
+        if rel_path.trim().is_empty() || rel_path.contains('\0') {
+            return Err(RegistryError::Custom(format!(
+                "Invalid installation path for skill '{}'",
+                id
+            )));
+        }
+        let rel_candidate = Path::new(&rel_path);
+        let mut has_normal_component = false;
+        for comp in rel_candidate.components() {
+            match comp {
+                std::path::Component::Normal(_) => has_normal_component = true,
+                std::path::Component::CurDir => {}
+                std::path::Component::ParentDir
+                | std::path::Component::RootDir
+                | std::path::Component::Prefix(_) => {
+                    return Err(RegistryError::Custom(format!(
+                        "Path traversal or absolute installation path rejected for skill '{}': {}",
+                        id, rel_path
+                    )));
+                }
+            }
+        }
+        if !has_normal_component {
+            return Err(RegistryError::Custom(format!(
+                "Invalid installation path for skill '{}': {}",
+                id, rel_path
+            )));
+        }
+        let canon_root = std::fs::canonicalize(&self.root_dir)?;
+        let skill_dir = self.root_dir.join(rel_candidate);
+        let canon_skill_dir = std::fs::canonicalize(&skill_dir)?;
+        if !canon_skill_dir.starts_with(&canon_root) || canon_skill_dir == canon_root {
+            return Err(RegistryError::Custom(format!(
+                "Installed skill directory escapes root boundary for '{}'",
+                id
+            )));
+        }
+        let full_path = canon_skill_dir.join("SKILL.md");
+        let canon_full_path = std::fs::canonicalize(&full_path)?;
+        if !canon_full_path.starts_with(&canon_root) {
+            return Err(RegistryError::Custom(format!(
+                "Installed skill file escapes root boundary for '{}'",
+                id
+            )));
+        }
 
         // Verify complete directory integrity before loading if ledger has a content_hash
         if let Some(expected_hash) = entry.content_hash {
-            let actual_dir_hash = compute_directory_sha256(&skill_dir).map_err(|e| {
+            let actual_dir_hash = compute_directory_sha256(&canon_skill_dir).map_err(|e| {
                 RegistryError::Custom(format!(
                     "Failed to compute installed directory hash for '{}': {}",
                     id, e
@@ -1064,13 +1109,13 @@ impl RegistryProvider for InstalledRegistry {
             }
         }
 
-        let content = std::fs::read_to_string(&full_path)?;
+        let content = std::fs::read_to_string(&canon_full_path)?;
         let content_hash = compute_sha256(&content);
         Ok(SkillContentReference {
             skill_id: entry.skill_id,
             raw_content: content,
             content_hash,
-            path: full_path,
+            path: canon_full_path,
         })
     }
 }
@@ -1355,6 +1400,60 @@ mod tests {
         let off_res = offline_reg.sync_catalog(10, false).await.unwrap();
         assert_eq!(off_res.synced_pages, 0);
         assert_eq!(off_res.total_indexed, 100);
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_discover_skill_directories_unicode_kelvin_sign_no_panic() {
+        let resolver = DirectoryResolver::new();
+        let tree = vec![GitTreeItem {
+            path: "skills/demo/s\u{212A}ill.md".to_string(),
+            item_type: "blob".to_string(),
+            sha: "abc".to_string(),
+            size: None,
+            mode: None,
+        }];
+        let dirs = resolver.discover_skill_directories_from_tree(&tree);
+        assert_eq!(dirs.len(), 1);
+        assert_eq!(dirs[0].directory, "skills/demo");
+    }
+
+    #[tokio::test]
+    async fn test_installed_registry_retrieve_content_rejects_traversal_and_external_paths() {
+        let temp_dir =
+            std::env::temp_dir().join(format!("installed_reg_traversal_{}", uuid::Uuid::new_v4()));
+        let root_dir = temp_dir.join("workspace");
+        let outside_dir = temp_dir.join("outside");
+        std::fs::create_dir_all(&root_dir).unwrap();
+        std::fs::create_dir_all(&outside_dir).unwrap();
+        std::fs::write(outside_dir.join("SKILL.md"), "# Secret outside").unwrap();
+
+        let ledger = serde_json::json!({
+            "installed": [
+                {
+                    "skillId": "trav",
+                    "name": "trav",
+                    "source": "owner/repo",
+                    "installationPath": "../outside"
+                },
+                {
+                    "skillId": "abs",
+                    "name": "abs",
+                    "source": "owner/repo",
+                    "installationPath": outside_dir.to_string_lossy()
+                }
+            ]
+        });
+        std::fs::write(
+            root_dir.join(".installed-skills.json"),
+            serde_json::to_string_pretty(&ledger).unwrap(),
+        )
+        .unwrap();
+
+        let reg = InstalledRegistry::new(&root_dir);
+        assert!(reg.retrieve_content("trav").await.is_err());
+        assert!(reg.retrieve_content("abs").await.is_err());
 
         let _ = std::fs::remove_dir_all(&temp_dir);
     }

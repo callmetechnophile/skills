@@ -278,7 +278,7 @@ fn main() {
         } else {
             "release".to_string()
         },
-        benchmark_command: "cargo bench -p router-core -- --enforce-thresholds".to_string(),
+        benchmark_command: "cargo bench -p skill-router-core -- --enforce-thresholds".to_string(),
         cold_start_definition:
             "Fresh SkillRouter::new(root, true) + LocalRegistry::get_all_skills() + SkillRouter::sort()"
                 .to_string(),

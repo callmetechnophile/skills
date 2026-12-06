@@ -297,38 +297,37 @@ pub fn normalize_task(raw_task: &str) -> Result<NormalizedTask, TaskIntelligence
 }
 
 fn contains_word(text: &str, keyword: &str) -> bool {
+    let text_lower = text.to_lowercase();
     let kw_lower = keyword.to_lowercase();
-    let text_bytes = text.as_bytes();
-    let kw_bytes = kw_lower.as_bytes();
 
-    if kw_bytes.is_empty() || text_bytes.len() < kw_bytes.len() {
+    if kw_lower.is_empty() || text_lower.len() < kw_lower.len() {
         return false;
     }
 
     let mut pos = 0;
-    while let Some(found_idx) = text[pos..].to_lowercase().find(&kw_lower) {
+    while let Some(found_idx) = text_lower[pos..].find(&kw_lower) {
         let start = pos + found_idx;
-        let end = start + kw_bytes.len();
+        let end = start + kw_lower.len();
 
-        let left_ok = if start == 0 {
-            true
-        } else {
-            let prev_char = text[..start].chars().last().unwrap();
-            !prev_char.is_alphanumeric() && prev_char != '_'
-        };
+        let left_ok = text_lower[..start]
+            .chars()
+            .next_back()
+            .is_none_or(|c| !c.is_alphanumeric() && c != '_');
 
-        let right_ok = if end >= text.len() {
-            true
-        } else {
-            let next_char = text[end..].chars().next().unwrap();
-            !next_char.is_alphanumeric() && next_char != '_'
-        };
+        let right_ok = text_lower[end..]
+            .chars()
+            .next()
+            .is_none_or(|c| !c.is_alphanumeric() && c != '_');
 
         if left_ok && right_ok {
             return true;
         }
-        pos = start + 1;
-        if pos >= text.len() {
+        let step = text_lower[start..]
+            .chars()
+            .next()
+            .map_or(1, |c| c.len_utf8());
+        pos = start + step;
+        if pos >= text_lower.len() {
             break;
         }
     }
@@ -571,5 +570,15 @@ mod tests {
         ];
         let assessment = analyzer.score_heuristics("Full-stack redesign across entire platform with database migration, backend api, and frontend ui", &domains);
         assert_eq!(assessment.band, ComplexityBand::HIGH);
+    }
+
+    #[test]
+    fn test_contains_word_multibyte_utf8_no_panic() {
+        assert!(!contains_word("café", "é"));
+        assert!(contains_word("café é", "é"));
+        assert!(!contains_word("İtest_auth", "auth"));
+        assert!(contains_word("İ auth test", "auth"));
+        let res = normalize_task("İmplement café_auth and 🚀 test").unwrap();
+        assert_eq!(res.intent, "general-engineering");
     }
 }
