@@ -12,3 +12,5 @@ target/
 
 .skill-router/
 *.onnx
+__pycache__/
+*.pyc

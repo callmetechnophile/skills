@@ -98,6 +98,12 @@ pub struct ModelManager;
 
 impl ModelManager {
     pub fn default_model_dir(root_dir: &Path) -> PathBuf {
+        if let Ok(env_dir) = std::env::var("SKILL_ROUTER_MODEL_DIR") {
+            let trimmed = env_dir.trim();
+            if !trimmed.is_empty() {
+                return PathBuf::from(trimmed);
+            }
+        }
         root_dir
             .join(".skill-router")
             .join("models")
@@ -404,7 +410,19 @@ impl WordPieceTokenizer {
         let cleaned: String = text
             .to_lowercase()
             .chars()
-            .map(|c| if c.is_ascii_alphanumeric() { c } else { ' ' })
+            .map(|c| {
+                let folded = fold_latin_accent(c);
+                if folded.is_alphanumeric()
+                    || matches!(
+                        folded,
+                        '\u{0300}'..='\u{036F}' | '\u{0900}'..='\u{0D4D}' | '\u{200C}'..='\u{200D}'
+                    )
+                {
+                    folded
+                } else {
+                    ' '
+                }
+            })
             .collect();
 
         for word in cleaned.split_whitespace() {
@@ -478,6 +496,9 @@ impl WordPieceTokenizer {
 
 pub trait EmbeddingProvider: Send + Sync {
     fn model_id(&self) -> &str;
+    fn model_revision(&self) -> &str {
+        "unknown"
+    }
     fn dimensions(&self) -> usize;
     fn embed_batch(&self, texts: &[&str]) -> Result<Vec<Vec<f32>>, EmbeddingError>;
     fn embed_one(&self, text: &str) -> Result<Vec<f32>, EmbeddingError> {
@@ -521,11 +542,28 @@ pub fn cosine_similarity_unit(a: &[f32], b: &[f32]) -> f32 {
     if a.len() != b.len() || a.is_empty() {
         return 0.0;
     }
-    a.iter()
-        .zip(b.iter())
-        .map(|(x, y)| x * y)
-        .sum::<f32>()
-        .clamp(-1.0, 1.0)
+    if a.iter().any(|x| !x.is_finite()) || b.iter().any(|y| !y.is_finite()) {
+        return 0.0;
+    }
+    let dot: f32 = a.iter().zip(b.iter()).map(|(x, y)| x * y).sum();
+    if !dot.is_finite() {
+        return 0.0;
+    }
+    dot.clamp(-1.0, 1.0)
+}
+
+fn fold_latin_accent(c: char) -> char {
+    match c {
+        'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' => 'a',
+        'ç' => 'c',
+        'è' | 'é' | 'ê' | 'ë' => 'e',
+        'ì' | 'í' | 'î' | 'ï' => 'i',
+        'ñ' => 'n',
+        'ò' | 'ó' | 'ô' | 'õ' | 'ö' => 'o',
+        'ù' | 'ú' | 'û' | 'ü' => 'u',
+        'ý' | 'ÿ' => 'y',
+        _ => c,
+    }
 }
 
 #[cfg(feature = "onnx")]
@@ -596,6 +634,10 @@ impl OnnxEmbeddingProvider {
 impl EmbeddingProvider for OnnxEmbeddingProvider {
     fn model_id(&self) -> &str {
         &self.manifest.model_id
+    }
+
+    fn model_revision(&self) -> &str {
+        &self.manifest.revision
     }
 
     fn dimensions(&self) -> usize {
@@ -1034,6 +1076,24 @@ mod tests {
         assert!(
             max_diff_medium < 1e-5,
             "medium text batch vs single max diff {max_diff_medium} >= 1e-5"
+        );
+    }
+
+    #[test]
+    fn test_wordpiece_unicode_and_cosine_non_finite() {
+        let tok =
+            WordPieceTokenizer::from_vocab_str("[PAD]\n[UNK]\n[CLS]\n[SEP]\ncafe\n", 16).unwrap();
+
+        let ids_latin = tok.encode("Café").unwrap().input_ids;
+        assert_eq!(&ids_latin[..3], &[2, 4, 3]);
+
+        let ids_cjk = tok.encode("日本語").unwrap().input_ids;
+        assert_eq!(&ids_cjk[..3], &[2, 1, 3]);
+
+        assert_eq!(cosine_similarity_unit(&[f32::NAN, 1.0], &[1.0, 0.0]), 0.0);
+        assert_eq!(
+            cosine_similarity_unit(&[f32::INFINITY, 0.0], &[1.0, 0.0]),
+            0.0
         );
     }
 

@@ -2,6 +2,16 @@
 
 All notable changes to this project are documented in this file.
 
+## [1.0.0-rc.1] - 2026-12-06 (release/v1-candidate)
+
+> **Release Status:** V1 release candidate. All internal engineering, security, lifecycle, embedding-cache, SQLite, retrieval calibration, CLI, and CI quality gates pass. `V0.5-AC-08` independent external human review remains **DEFERRED**.
+
+### Added & Fixed
+- **V0.6 Absolute Retrieval Confidence & Abstention (`skill-ranking`, `router-core`, `router-cli`):** Replaced per-query min-max normalization and provenance floors with absolute lexical (`idf_coverage` + saturated BM25) + raw cosine semantic confidence (`ConfidenceBand`), rank-1 candidate abstention gate (`top_confidence < 0.42`), and full-corpus offline ONNX evaluation (`100%` negative abstention, `0%` positive false abstention).
+- **Security & Lifecycle Hardening (`skill-security`, `skill-lifecycle`, `router-core`):** Fixed fork-bomb regex (`SEC-DESTRUCT-001`), URL-order exfiltration (`SEC-EXFIL-001`), false positives on API auth headers, `scan_with_commit` SHA preservation, supporting-file scanning & monotonic ledger trust escalation in `route()`, `validate_ancestor_containment` in `install_skill_impl` / `TxOperation::Install` recovery, and Windows reserved-name validation.
+- **Embedding Cache & SQLite Integrity (`skill-discovery`, `router-core`):** Keyed `skill_embeddings` by `model_id@model_revision`, rejected non-finite/dimension-mismatched/empty-SHA cache entries, updated `doc_count` on single-record mutations, enabled Unicode/1-char FTS5 queries, and failed closed on malformed `supported_agents_json`.
+- **CLI & Env Fixes (`router-cli`, `skill-ranking`):** `ModelManager::default_model_dir` now honors `SKILL_ROUTER_MODEL_DIR`; fixed global `--agent`/`--workflow` shadowing; propagated errors in `sync-catalog --db` and missing `--import-json`; added `ARCHITECTURE.md`, `CONTRIBUTING.md`, and `.env.example`.
+
 ## [0.5.0-untagged] - 2026-12-06 (PR #6 `e29d41b8`, PR #7 `7e6c8cd9`)
 
 > **Release Status:** Engineering milestones M0–M3 and post-merge dangling-symlink hardening are merged on `main`, but **`v0.5.0` remains untagged** pending independent human annotation (`V0.5-AC-08: NOT VERIFIED`).
@@ -23,7 +33,7 @@ All notable changes to this project are documented in this file.
 ### Added
 - **Reproducible 1k/10k/100k Benchmarks (`benchmarks/v0.4/`):** Added `v04_retrieval_benchmarks` and `v04_sqlite_benchmarks` measuring `MRR@10`, `Recall@10`, `nDCG@10`, `P50`/`P95`/`P99` latency, ingestion throughput, Peak RSS, and disk footprint (`benchmarks/v0.4/reports/v0.3-baseline.json` and `v0.4-sqlite-fts5.json`).
 - **SQLite Catalogue Storage (`skill-registry`, `skill-discovery`):** Added `CatalogueStore` & `IndexBuilder` traits and `SqliteCatalogueStore` (`rusqlite` `0.32` `bundled`, WAL mode, `5000ms` busy timeout, parameterized SQL, FTS5 `rowid`-indexed updates, versioned schema, corruption/schema-version checks, JSON import/export, sync checkpoints, and `skill_embeddings` table).
-- **Optional Local ONNX Embeddings (`skill-ranking`, `router-core`, `router-cli`):** Added `EmbeddingProvider`, `ModelManager` (explicit local install + SHA-256 verification), `WordPieceTokenizer` (`MAX_SEQ_LEN=256`, `MAX_INPUT_BYTES=16KB`), `OnnxEmbeddingProvider` behind `--features onnx` (`ort 2.0.0-rc.15` `load-dynamic` CPU), and `HybridRetrievalBackend` with deterministic BM25 fallback.
+- **Optional Local ONNX Embeddings (`skill-ranking`, `router-core`, `router-cli`):** Added `EmbeddingProvider`, `ModelManager` (explicit local install + SHA-256 verification), `WordPieceTokenizer` (`MAX_SEQ_LEN=256`, `MAX_INPUT_BYTES=16KB`), `OnnxEmbeddingProvider` behind `--features onnx` (`ort 2.0.0-rc.10` `load-dynamic` CPU), and `HybridRetrievalBackend` with deterministic BM25 fallback.
 - **Enterprise CLI Commands (`router-cli`):** Added `index`, `search`, `catalog-stats`, `model-info`, `model-verify`, `model-install`, and `sync-catalog --db`, plus 4-process concurrent SQLite WAL integration tests.
 
 ### Deferred

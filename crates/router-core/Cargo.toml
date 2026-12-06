@@ -58,3 +58,7 @@ harness = false
 [[bench]]
 name = "v05_retrieval_eval"
 harness = false
+
+[[bench]]
+name = "v06_confidence_eval"
+harness = false

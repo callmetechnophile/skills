@@ -1,4 +1,4 @@
-# Agent Instructions — Automatic Agent Skill Router (V0.5-rc)
+# Agent Instructions — Automatic Agent Skill Router (V1-rc)
 
 This file provides instructions for AI coding agents (Antigravity, Claude Code, Codex, Cursor, Gemini CLI, Copilot) operating inside this repository.
 
@@ -52,7 +52,7 @@ Skill Router is a **strictly CLI-only architecture** (no GUI or web dashboard; `
 | Exact Upstream Directory Resolution | **Implemented** | Inspects GitHub tree; enforces `TREE_TRUNCATED` and rejects ambiguous matches |
 | Hybrid Lexical & Optional Neural Ranking | **Implemented** | BM25, 3-gram, RRF, `HybridCalibrated`, and optional local ONNX embeddings (`--features onnx`, `all-MiniLM-L6-v2` via `ORT_DYLIB_PATH`, explicit `model-install` / `model-verify`) with deterministic offline BM25 fallback |
 | Independent Human Retrieval Validation (`V0.5-AC-08`) | **NOT VERIFIED** | Author-curated 96-query dataset (`real_queries_v3.json`) and blinded annotation package (`v1.3.0`, including single-reviewer provisional mode) prepared; `>=2` independent reviewers required for `V0.5-AC-08` |
-| Absolute Confidence Calibration & Abstention | **Deferred (V0.6)** | Tracked in Issue #8; per-query min-max normalization in `HybridCalibrated` is relative, not calibrated probability |
+| Absolute Confidence Calibration & Abstention | **Implemented (V0.6, Provisional)** | Tracked in Issue #8 (PR #18); absolute lexical + raw cosine confidence with rank-1 abstention gate (`0.42`), provisional pending expanded negative-query set |
 | Static Security & Trust Scanner | **Implemented** | Regex scanning with 6 trust states and canonical length-prefixed directory SHA-256 integrity |
 | Activation Planning & Verification | **Implemented** | Verifies loaded instruction and installed directory SHA-256 hashes |
 | Single-Agent Orchestration (Mode A) | **Implemented** | Step-by-step progressive loading |

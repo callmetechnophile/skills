@@ -8,8 +8,8 @@ use skill_discovery::{
 };
 use skill_lifecycle::InstalledTracker;
 use skill_ranking::{
-    EmbeddingProvider, HybridRanker, HybridRetrievalBackend, ModelManager, RankedSkill,
-    RetrievalBackend, RetrievalMode,
+    ConfidenceBand, EmbeddingProvider, HybridRanker, HybridRetrievalBackend, ModelManager,
+    RankedSkill, RetrievalBackend, RetrievalMode,
 };
 use skill_registry::{CatalogFilter, CatalogueStore, LocalRegistry, RegistryProvider};
 use skill_security::{TrustPolicy, TrustScanner};
@@ -95,16 +95,77 @@ pub struct SkillRouter {
 impl SkillRouter {
     pub fn new<P: AsRef<Path>>(root_dir: P, no_network: bool) -> Self {
         let root = root_dir.as_ref().to_path_buf();
+        let api_base = std::env::var("SKILL_ROUTER_GITHUB_API_BASE")
+            .unwrap_or_else(|_| "https://api.github.com".to_string());
+        let raw_base = std::env::var("SKILL_ROUTER_GITHUB_RAW_BASE")
+            .unwrap_or_else(|_| "https://raw.githubusercontent.com".to_string());
         Self {
             root_dir: root.clone(),
             sorter: IssueSorter::new(),
             local_registry: LocalRegistry::new(&root),
             installed_registry: InstalledRegistry::new(&root),
             remote_registry: SkillsDirectoryRegistry::new(&root, no_network),
-            directory_resolver: DirectoryResolver::new(),
+            directory_resolver: DirectoryResolver::with_config(api_base.clone(), 15, no_network),
             scanner: TrustScanner::new(),
             policy: TrustPolicy::new(),
-            tracker: InstalledTracker::new(&root),
+            tracker: InstalledTracker::with_config(
+                &root,
+                root.join(".installed-skills.json"),
+                api_base,
+                raw_base,
+                15,
+                no_network,
+            ),
+        }
+    }
+
+    fn scan_supporting_files_into(
+        &self,
+        skill_dir: &Path,
+        skill: &skill_registry::SkillMetadata,
+        assessment: &mut skill_security::SecurityAssessment,
+    ) {
+        let mut stack = vec![skill_dir.to_path_buf()];
+        while let Some(dir) = stack.pop() {
+            let Ok(entries) = std::fs::read_dir(&dir) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                let Ok(meta) = std::fs::symlink_metadata(&path) else {
+                    continue;
+                };
+                if meta.file_type().is_symlink() {
+                    continue;
+                }
+                if meta.is_dir() {
+                    stack.push(path);
+                } else if meta.is_file()
+                    && path.file_name().and_then(|n| n.to_str()) != Some("SKILL.md")
+                    && meta.len() <= 512 * 1024
+                {
+                    if let Ok(content) = std::fs::read_to_string(&path) {
+                        let sub = self.scanner.scan(&content, skill);
+                        if !sub.findings.is_empty() {
+                            assessment.findings.extend(sub.findings);
+                            let rank = |s: skill_security::TrustStatus| match s {
+                                skill_security::TrustStatus::Approved => 0,
+                                skill_security::TrustStatus::Restricted => 1,
+                                skill_security::TrustStatus::Unscanned
+                                | skill_security::TrustStatus::Scanning => 2,
+                                skill_security::TrustStatus::Quarantined => 3,
+                                skill_security::TrustStatus::Rejected => 4,
+                            };
+                            if rank(sub.trust_status) > rank(assessment.trust_status) {
+                                assessment.trust_status = sub.trust_status;
+                                assessment.is_approved = false;
+                                assessment.is_blocked = sub.is_blocked;
+                                assessment.requires_human_approval = sub.requires_human_approval;
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -168,13 +229,21 @@ impl SkillRouter {
                 &triage.outcome
             };
 
+            let mut seen_ids = std::collections::HashSet::new();
             let mut candidates = Vec::new();
-            candidates.extend(local_skills.clone());
-            candidates.extend(installed_skills.clone());
+            for s in local_skills.iter().chain(installed_skills.iter()) {
+                if seen_ids.insert(s.id.clone()) {
+                    candidates.push(s.clone());
+                }
+            }
 
             if !options.local_only {
                 let remotes = self.remote_registry.search(query, 10).await?;
-                candidates.extend(remotes);
+                for s in remotes {
+                    if seen_ids.insert(s.id.clone()) {
+                        candidates.push(s);
+                    }
+                }
             }
 
             let ranking = ranker.rank(
@@ -200,7 +269,52 @@ impl SkillRouter {
 
                     match content_ref {
                         Ok(cr) => {
-                            let assessment = self.scanner.scan(&cr.raw_content, &skill);
+                            let mut assessment = self.scanner.scan(&cr.raw_content, &skill);
+                            if is_local {
+                                if let Some(skill_dir) =
+                                    skill.path.as_deref().and_then(|p| Path::new(p).parent())
+                                {
+                                    self.scan_supporting_files_into(
+                                        skill_dir,
+                                        &skill,
+                                        &mut assessment,
+                                    );
+                                }
+                            } else if is_installed {
+                                let ledger_status = match skill
+                                    .security_status
+                                    .to_uppercase()
+                                    .as_str()
+                                {
+                                    "REJECTED" => Some(skill_security::TrustStatus::Rejected),
+                                    "QUARANTINED" => Some(skill_security::TrustStatus::Quarantined),
+                                    "RESTRICTED" => Some(skill_security::TrustStatus::Restricted),
+                                    "UNSCANNED" => Some(skill_security::TrustStatus::Unscanned),
+                                    "SCANNING" => Some(skill_security::TrustStatus::Scanning),
+                                    _ => None,
+                                };
+                                if let Some(st) = ledger_status {
+                                    let rank = |s: skill_security::TrustStatus| match s {
+                                        skill_security::TrustStatus::Approved => 0,
+                                        skill_security::TrustStatus::Restricted => 1,
+                                        skill_security::TrustStatus::Unscanned
+                                        | skill_security::TrustStatus::Scanning => 2,
+                                        skill_security::TrustStatus::Quarantined => 3,
+                                        skill_security::TrustStatus::Rejected => 4,
+                                    };
+                                    if rank(st) > rank(assessment.trust_status) {
+                                        assessment.trust_status = st;
+                                        assessment.is_approved = false;
+                                        assessment.is_blocked = matches!(
+                                            st,
+                                            skill_security::TrustStatus::Rejected
+                                                | skill_security::TrustStatus::Quarantined
+                                        );
+                                        assessment.requires_human_approval =
+                                            st == skill_security::TrustStatus::Restricted;
+                                    }
+                                }
+                            }
                             let source_type = if is_local {
                                 "local-repository"
                             } else {
@@ -238,6 +352,7 @@ impl SkillRouter {
                                 exact_directory: None,
                                 install_command: None,
                                 trust_status: "UNSCANNED".to_string(),
+                                commit_sha: None,
                                 content_hash: None,
                                 verified: false,
                                 instruction_payload: None,
@@ -247,6 +362,26 @@ impl SkillRouter {
                             });
                         }
                     }
+                } else if options.no_network || self.remote_registry.no_network {
+                    failures.push(SkillActivationRecord {
+                        work_package_id: wp.id.clone(),
+                        skill_name: skill.name.clone(),
+                        status: "REQUIRES_INSTALLATION".to_string(),
+                        source_type: "remote-registry".to_string(),
+                        source_location: skill.repository.clone().unwrap_or_default(),
+                        exact_directory: skill.skill_directory.clone(),
+                        install_command: None,
+                        trust_status: "UNSCANNED".to_string(),
+                        commit_sha: None,
+                        content_hash: None,
+                        verified: false,
+                        instruction_payload: None,
+                        reason: Some("OFFLINE_MODE".to_string()),
+                        message: Some(
+                            "Remote directory resolution skipped in --no-network mode.".to_string(),
+                        ),
+                        note: None,
+                    });
                 } else {
                     let resolution = self
                         .directory_resolver
@@ -268,6 +403,7 @@ impl SkillRouter {
                             exact_directory: None,
                             install_command: None,
                             trust_status: "UNSCANNED".to_string(),
+                            commit_sha: None,
                             content_hash: None,
                             verified: false,
                             instruction_payload: None,
@@ -288,6 +424,7 @@ impl SkillRouter {
                             exact_directory: resolution.exact_directory,
                             install_command: resolution.install_command,
                             trust_status: "UNSCANNED".to_string(),
+                            commit_sha: None,
                             content_hash: None,
                             verified: false,
                             instruction_payload: None,
@@ -307,6 +444,7 @@ impl SkillRouter {
                     exact_directory: None,
                     install_command: None,
                     trust_status: "UNSCANNED".to_string(),
+                    commit_sha: None,
                     content_hash: None,
                     verified: false,
                     instruction_payload: None,
@@ -427,17 +565,23 @@ impl SkillRouter {
                                     (c.id.clone(), (txt, sha))
                                 })
                                 .collect();
+                        let cache_model_key =
+                            format!("{}@{}", prov.model_id(), prov.model_revision());
                         let ids: Vec<String> = candidates.iter().map(|c| c.id.clone()).collect();
-                        match store.get_embeddings_for_ids(&ids, prov.model_id()) {
+                        match store.get_embeddings_for_ids(&ids, &cache_model_key) {
                             Ok(embs) => {
+                                let expected_dims = prov.dimensions();
                                 for e in embs {
+                                    let valid_dims = e.dims == expected_dims
+                                        && e.vector.len() == expected_dims
+                                        && e.vector.iter().all(|v| v.is_finite());
                                     let valid_sha = candidate_texts
                                         .get(&e.skill_id)
                                         .map(|(_, sha)| {
-                                            e.content_sha256.is_empty() || e.content_sha256 == *sha
+                                            !e.content_sha256.is_empty() && e.content_sha256 == *sha
                                         })
                                         .unwrap_or(false);
-                                    if valid_sha {
+                                    if valid_dims && valid_sha {
                                         cached_embeddings.insert(e.skill_id, e.vector);
                                     }
                                 }
@@ -519,6 +663,10 @@ impl SkillRouter {
             mode_used: resp.mode_used,
             fallback_used: resp.fallback_used,
             fallback_reason: resp.fallback_reason,
+            abstained: resp.abstained,
+            confidence_band: resp.confidence_band,
+            top_confidence: resp.top_confidence,
+            abstention_reason: resp.abstention_reason,
             results: resp.ranked,
             cache_warnings,
         })
@@ -548,17 +696,49 @@ fn embed_missing_candidates_with_fallback(
             .collect();
         let refs: Vec<&str> = items.iter().map(|(_, t, _)| t.as_str()).collect();
         let mut chunk_persist = Vec::with_capacity(items.len());
+        let cache_model_key = format!("{}@{}", prov.model_id(), prov.model_revision());
         match prov.embed_batch(&refs) {
-            Ok(vecs) => {
+            Ok(vecs) if vecs.len() == items.len() => {
                 for ((sk, _txt, sha), vec) in items.into_iter().zip(vecs) {
                     cached_embeddings.insert(sk.id.clone(), vec.clone());
                     chunk_persist.push(skill_registry::StoredEmbedding {
                         skill_id: sk.id.clone(),
-                        model_id: prov.model_id().to_string(),
+                        model_id: cache_model_key.clone(),
                         dims: prov.dimensions(),
                         vector: vec,
                         content_sha256: sha,
                     });
+                }
+            }
+            Ok(vecs) => {
+                let msg = format!(
+                    "Batch embedding returned {} vectors for {} candidates; falling back to per-item embedding",
+                    vecs.len(),
+                    items.len()
+                );
+                tracing::warn!("{}", msg);
+                warnings.push(msg);
+                for (sk, txt, sha) in items {
+                    match prov.embed_one(&txt) {
+                        Ok(vec) => {
+                            cached_embeddings.insert(sk.id.clone(), vec.clone());
+                            chunk_persist.push(skill_registry::StoredEmbedding {
+                                skill_id: sk.id.clone(),
+                                model_id: cache_model_key.clone(),
+                                dims: prov.dimensions(),
+                                vector: vec,
+                                content_sha256: sha,
+                            });
+                        }
+                        Err(item_err) => {
+                            let item_msg = format!(
+                                "Per-item embedding failed for skill '{}': {}",
+                                sk.id, item_err
+                            );
+                            tracing::warn!("{}", item_msg);
+                            warnings.push(item_msg);
+                        }
+                    }
                 }
             }
             Err(batch_err) => {
@@ -575,7 +755,7 @@ fn embed_missing_candidates_with_fallback(
                             cached_embeddings.insert(sk.id.clone(), vec.clone());
                             chunk_persist.push(skill_registry::StoredEmbedding {
                                 skill_id: sk.id.clone(),
-                                model_id: prov.model_id().to_string(),
+                                model_id: cache_model_key.clone(),
                                 dims: prov.dimensions(),
                                 vector: vec,
                                 content_sha256: sha,
@@ -655,6 +835,14 @@ pub struct EnterpriseSearchResult {
     pub mode_used: String,
     pub fallback_used: bool,
     pub fallback_reason: Option<String>,
+    #[serde(default)]
+    pub abstained: bool,
+    #[serde(default)]
+    pub confidence_band: ConfidenceBand,
+    #[serde(default)]
+    pub top_confidence: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub abstention_reason: Option<String>,
     pub results: Vec<RankedSkill>,
     /// Best-effort SQLite embedding cache write warnings (in-memory search still succeeds).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -928,5 +1116,160 @@ mod tests {
         assert!(warnings.iter().any(|w| w.contains("bad-skill")));
 
         let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_search_catalogue_end_to_end_fallback_and_abstention() {
+        let temp_dir = std::env::temp_dir().join(format!("test_sc_e2e_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&temp_dir).unwrap();
+        let db_path = temp_dir.join("catalogue.db");
+        let mut store = SqliteCatalogueStore::open(&db_path).unwrap();
+        store
+            .upsert_batch(&[
+                skill_registry::SkillMetadata {
+                    id: "pg-tune".to_string(),
+                    name: "Postgres Tuning".to_string(),
+                    description: "Postgres query optimization and B-tree index tuning".to_string(),
+                    security_status: "approved".to_string(),
+                    verified: true,
+                    ..Default::default()
+                },
+                skill_registry::SkillMetadata {
+                    id: "docker-ops".to_string(),
+                    name: "Docker Ops".to_string(),
+                    description: "Container runtime and compose".to_string(),
+                    security_status: "approved".to_string(),
+                    verified: true,
+                    ..Default::default()
+                },
+                skill_registry::SkillMetadata {
+                    id: "k8s-ops".to_string(),
+                    name: "Kubernetes Ops".to_string(),
+                    description: "Pod orchestration and ingress".to_string(),
+                    security_status: "approved".to_string(),
+                    verified: true,
+                    ..Default::default()
+                },
+            ])
+            .unwrap();
+        drop(store);
+
+        let router = SkillRouter::new(&temp_dir, true);
+        // 1. use_neural: true without ONNX/model falls back deterministically to BM25
+        let pos = router
+            .search_catalogue(
+                "postgres query optimization",
+                &EnterpriseSearchOptions {
+                    db_path: Some(db_path.clone()),
+                    use_neural: true,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert!(pos.fallback_used);
+        assert!(pos.fallback_reason.is_some());
+        assert!(!pos.abstained);
+        assert_eq!(pos.results[0].skill.id, "pg-tune");
+
+        // 2. Out-of-domain query abstains cleanly
+        let neg = router
+            .search_catalogue(
+                "beekeeping varroa mite oxalic acid",
+                &EnterpriseSearchOptions {
+                    db_path: Some(db_path.clone()),
+                    use_neural: false,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert!(neg.abstained);
+        assert!(neg.results.is_empty());
+        assert!(neg.abstention_reason.is_some());
+
+        // 3. Opt-in 3-gram mode runs cleanly
+        let ngram = router
+            .search_catalogue(
+                "postgres query optimization",
+                &EnterpriseSearchOptions {
+                    db_path: Some(db_path),
+                    use_neural: false,
+                    use_ngram: true,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert!(!ngram.abstained);
+        assert_eq!(ngram.mode_used, "hybrid-bm25-ngram");
+
+        // 4. SkillRouter::new propagates no_network to tracker
+        let offline_router = SkillRouter::new(&temp_dir, true);
+        assert!(offline_router.tracker.no_network);
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_embed_missing_candidates_with_fallback_mismatched_batch_len() {
+        struct MismatchBatchProvider;
+        impl skill_ranking::embedding_provider::EmbeddingProvider for MismatchBatchProvider {
+            fn model_id(&self) -> &str {
+                "mismatch-test"
+            }
+            fn model_revision(&self) -> &str {
+                "rev1"
+            }
+            fn dimensions(&self) -> usize {
+                2
+            }
+            fn embed_one(
+                &self,
+                _text: &str,
+            ) -> Result<Vec<f32>, skill_ranking::embedding_provider::EmbeddingError> {
+                Ok(vec![1.0, 0.0])
+            }
+            fn embed_batch(
+                &self,
+                _texts: &[&str],
+            ) -> Result<Vec<Vec<f32>>, skill_ranking::embedding_provider::EmbeddingError>
+            {
+                // Intentionally return wrong count (1 instead of 2) to trigger per-item fallback
+                Ok(vec![vec![1.0, 0.0]])
+            }
+        }
+
+        let db_path =
+            std::env::temp_dir().join(format!("router-core-mismatch-{}.db", uuid::Uuid::new_v4()));
+        let mut store = SqliteCatalogueStore::open(&db_path).unwrap();
+        let s1 = skill_registry::SkillMetadata {
+            id: "s1".to_string(),
+            name: "s1".to_string(),
+            ..Default::default()
+        };
+        let s2 = skill_registry::SkillMetadata {
+            id: "s2".to_string(),
+            name: "s2".to_string(),
+            ..Default::default()
+        };
+        store.upsert(&s1).unwrap();
+        store.upsert(&s2).unwrap();
+        let missing = vec![&s1, &s2];
+        let mut candidate_texts = std::collections::HashMap::new();
+        candidate_texts.insert("s1".to_string(), ("s1".to_string(), "sha1".to_string()));
+        candidate_texts.insert("s2".to_string(), ("s2".to_string(), "sha2".to_string()));
+        let mut cached = std::collections::HashMap::new();
+        let mut warnings = Vec::new();
+        embed_missing_candidates_with_fallback(
+            &MismatchBatchProvider,
+            &mut store,
+            &missing,
+            &candidate_texts,
+            &mut cached,
+            &mut warnings,
+        );
+        assert_eq!(cached.len(), 2);
+        assert!(warnings
+            .iter()
+            .any(|w| w.contains("falling back to per-item embedding")));
+        let _ = std::fs::remove_file(&db_path);
     }
 }

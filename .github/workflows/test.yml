@@ -1,8 +1,11 @@
 name: CI & Quality Gates
 
+permissions:
+  contents: read
+
 on:
   push:
-    branches: [main, "feat/**"]
+    branches: [main, "feat/**", "release/**"]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -11,21 +14,22 @@ jobs:
   rust-ci:
     name: Rust Core CI (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           components: clippy, rustfmt
 
       - name: Setup Node.js (for AC-16 Differential Parity Harness)
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 20
 
@@ -33,21 +37,24 @@ jobs:
         run: cargo fmt --all -- --check
 
       - name: Cargo Check Workspace
-        run: cargo check --workspace --all-targets
+        run: cargo check --workspace --all-targets --locked
 
       - name: Cargo Test Workspace
-        run: cargo test --workspace
+        run: cargo test --workspace --locked
 
       - name: Cargo Clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+
+      - name: Cargo Documentation Build
+        run: cargo doc --workspace --no-deps --locked
 
       - name: Check & Test Optional ONNX Feature
         run: |
-          cargo test -p skill-ranking --features onnx
-          cargo check -p router-cli --features onnx
+          cargo test -p skill-ranking --features onnx --locked
+          cargo check -p router-cli --features onnx --locked
 
       - name: Build Rust CLI Binary
-        run: cargo build -p router-cli
+        run: cargo build -p router-cli --locked
 
       - name: Run Cross-Engine Differential Parity Harness (RUST-AC-16)
         if: runner.os != 'Windows'
@@ -60,30 +67,66 @@ jobs:
   rust-bench:
     name: Rust Performance Benchmarks (RUST-AC-17)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [rust-ci]
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
 
       - name: Run Enforced Performance Benchmarks
-        run: cargo bench -p router-core --bench router_benchmarks -- --enforce-thresholds
+        run: cargo bench -p router-core --bench router_benchmarks --locked -- --enforce-thresholds
+
+  supply-chain-audit:
+    name: Supply Chain, Advisory, License & Secret Audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Dependency Review (PRs)
+        if: github.event_name == 'pull_request'
+        continue-on-error: true # Repo Dependency Graph API returns 403 when not enabled in repo settings; cargo-audit + cargo-deny enforce dependencies
+        uses: actions/dependency-review-action@789feb0d345fabae66e2f42aa6c3e49ff814c35a # v4
+
+      - name: Setup Rust (for cargo-audit)
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+
+      - name: Security Audit (cargo-audit)
+        run: |
+          cargo install --locked cargo-audit
+          cargo audit --file ./Cargo.lock
+
+      - name: License & Advisory Policy (cargo-deny)
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2
+        with:
+          command: check
+
+      - name: Secret Pattern Scan
+        run: |
+          if git grep -nE '(ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN (RSA|EC|OPENSSH) PRIVATE KEY-----)' -- crates/ scripts/ .github/ ':!tests/'; then
+            echo "ERROR: Potential secret detected in tracked files." >&2
+            exit 1
+          fi
+          echo "Secret pattern scan passed."
 
   legacy-archive-check:
     name: Legacy V0.2 Reference Archive & Catalog Check (Node ${{ matrix.node-version }})
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
         node-version: [20, 22]
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Setup Node.js ${{ matrix.node-version }}
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: ${{ matrix.node-version }}
 
@@ -107,27 +150,29 @@ jobs:
   onnx-live-eval:
     name: Optional Live ONNX Model Verification
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     if: github.event_name == 'workflow_dispatch' && vars.ENABLE_LIVE_ONNX_TEST == 'true'
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
 
       - name: Run Live ONNX Evaluation (requires pre-staged SKILL_ROUTER_MODEL_DIR & ORT_DYLIB_PATH)
-        run: cargo bench -p router-core --features onnx --bench v04_onnx_live_eval -- --enforce-live
+        run: cargo bench -p router-core --features onnx --bench v04_onnx_live_eval --locked -- --enforce-live
 
   linux-strict-offline-onnx:
     name: Linux Strict Network-Isolated Offline ONNX Test
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     needs: [rust-ci]
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
 
       - name: Provision Pinned ONNX Runtime (1.24.4)
         run: |
@@ -144,7 +189,7 @@ jobs:
           curl -fsSL "https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/resolve/1110a243fdf4706b3f48f1d95db1a4f5529b4d41/vocab.txt" -o .staged-model/vocab.txt
           echo "6fd5d72fe4589f189f8ebc006442dbb529bb7ce38f8082112682524616046452  .staged-model/model.onnx" | sha256sum -c -
           echo "07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3  .staged-model/vocab.txt" | sha256sum -c -
-          cargo build --release -p router-cli --features onnx
+          cargo build --release -p router-cli --features onnx --locked
           ./target/release/skill-router model-install \
             --model-file .staged-model/model.onnx \
             --vocab-file .staged-model/vocab.txt \
@@ -154,7 +199,7 @@ jobs:
           rm -rf .staged-model
 
       - name: Pre-compile Offline Integration Test Binary
-        run: cargo test -p router-cli --features onnx --test offline_onnx_integration --no-run
+        run: cargo test -p router-cli --features onnx --test offline_onnx_integration --locked --no-run
 
       - name: Run Offline ONNX Integration Tests Inside Isolated Linux Network Namespace
         run: |
@@ -171,3 +216,7 @@ jobs:
             trap 'sudo ip netns del sr_offline_ci || true' EXIT
             sudo ip netns exec sr_offline_ci sudo -u "$USER" env HOME="$HOME" PATH="$PATH" bash -c "if curl -s --max-time 2 https://huggingface.co >/dev/null 2>&1; then echo 'ERROR: network not isolated'; exit 1; fi; $RUN_CMD"
           fi
+
+      - name: Run V0.6 Full-Corpus Offline ONNX Confidence & Abstention Evaluation
+        run: |
+          cargo bench -p router-core --features onnx --bench v06_confidence_eval --locked -- --enforce-onnx --json-out target/v06-confidence-eval-onnx.json

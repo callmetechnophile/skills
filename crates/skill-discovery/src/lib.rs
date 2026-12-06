@@ -115,7 +115,10 @@ impl DirectoryResolver {
     fn http_client(&self) -> &reqwest::Client {
         self.client.get_or_init(|| {
             reqwest::Client::builder()
-                .user_agent("automatic-skill-router/0.3.2")
+                .user_agent(concat!(
+                    "automatic-skill-router/",
+                    env!("CARGO_PKG_VERSION")
+                ))
                 .timeout(std::time::Duration::from_secs(self.timeout_secs))
                 .build()
                 .unwrap_or_default()
@@ -310,7 +313,16 @@ impl DirectoryResolver {
         token: Option<&str>,
     ) -> (DirectoryResolutionResult, Option<Vec<GitTreeItem>>) {
         let parts: Vec<&str> = repository.split('/').collect();
-        if parts.len() != 2 || parts[0].is_empty() || parts[1].is_empty() {
+        let invalid_seg = |s: &str| {
+            s.is_empty()
+                || s == "."
+                || s == ".."
+                || s.contains('\\')
+                || s.contains('#')
+                || s.contains('?')
+                || s.chars().any(char::is_whitespace)
+        };
+        if parts.len() != 2 || invalid_seg(parts[0]) || invalid_seg(parts[1]) {
             return (
                 DirectoryResolutionResult {
                     success: false,
@@ -466,12 +478,11 @@ pub struct SkillsDirectoryRegistry {
 
 impl SkillsDirectoryRegistry {
     pub fn new<P: AsRef<Path>>(root_dir: P, no_network: bool) -> Self {
-        Self::with_endpoint(
-            root_dir,
-            no_network,
-            "https://www.skillsdirectory.com/api/registry",
-            15,
-        )
+        let endpoint = std::env::var("SKILL_ROUTER_REGISTRY_URL")
+            .ok()
+            .filter(|v| !v.trim().is_empty())
+            .unwrap_or_else(|| "https://www.skillsdirectory.com/api/registry".to_string());
+        Self::with_endpoint(root_dir, no_network, endpoint, 15)
     }
 
     pub fn with_endpoint<P: AsRef<Path>>(
@@ -495,7 +506,10 @@ impl SkillsDirectoryRegistry {
     fn http_client(&self) -> &reqwest::Client {
         self.client.get_or_init(|| {
             reqwest::Client::builder()
-                .user_agent("automatic-skill-router/0.3.2")
+                .user_agent(concat!(
+                    "automatic-skill-router/",
+                    env!("CARGO_PKG_VERSION")
+                ))
                 .timeout(std::time::Duration::from_secs(self.timeout_secs))
                 .build()
                 .unwrap_or_default()
@@ -641,9 +655,6 @@ impl SkillsDirectoryRegistry {
         };
 
         if self.no_network {
-            if reset {
-                self.save_index_atomically(&index)?;
-            }
             return Ok(SyncCatalogResult {
                 total_indexed: index.skills.len(),
                 synced_pages: 0,
@@ -669,7 +680,20 @@ impl SkillsDirectoryRegistry {
                 .get(&url)
                 .header("Accept", "application/json")
                 .send()
-                .await?;
+                .await
+                .map_err(|e| {
+                    if e.is_timeout() {
+                        DiscoveryError::Resolution {
+                            code: "TIMEOUT".to_string(),
+                            message: format!(
+                                "Catalog request timed out after {}s: {}",
+                                self.timeout_secs, e
+                            ),
+                        }
+                    } else {
+                        DiscoveryError::Network(e)
+                    }
+                })?;
 
             let status = res.status().as_u16();
             if !res.status().is_success() {
