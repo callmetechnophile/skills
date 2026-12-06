@@ -82,7 +82,7 @@ flowchart LR
 
 ## 5. Installation and Prerequisites
 
-Skill Router is currently **installed from source** (no prebuilt binary releases are published).
+Skill Router is distributed as one user-facing Rust CLI package, `skill-router`. Its modular workspace crates are resolved automatically by Cargo; ordinary users do not need to install the component crates individually.
 
 ### Supported Operating Systems (CI-Verified)
 - **Linux** (`ubuntu-latest`)
@@ -124,19 +124,27 @@ cargo build --release -p skill-router --features onnx
 
 ## 6. Installation, Quick Start & Build from Source
 
-### Quick Start (Intended crates.io & Git Installation)
+### Quick Start — Recommended Installation
 ```bash
-# Intended installation method once published to crates.io (currently pending release approval):
-cargo install skill-router
-
-# Or install directly from source/Git on this branch:
-cargo install --git https://github.com/callmetechnophile/skills.git --package skill-router
+cargo install skill-router --version 1.0.0-rc.1
 skill-router --version
 skill-router --help
 skill-router doctor
 skill-router sort "Optimize Postgres query latency" --json
 ```
-*(On Windows without Visual Studio C++ Build Tools `link.exe`, pass `+stable-x86_64-pc-windows-gnu` to `cargo`. Minimum Supported Rust Version: `1.89`. `crates.io` publication is not yet active; see [CRATES_IO_ARCHITECTURE.md](docs/release/CRATES_IO_ARCHITECTURE.md) and [INSTALLATION_AND_RELEASE_GUIDE.md](docs/release/v0.5/INSTALLATION_AND_RELEASE_GUIDE.md).)*
+
+Cargo resolves and downloads the required `skill-router-*` dependencies automatically. **Do not install the 13 workspace crates one by one.** The supported end-user entry point is the `skill-router` CLI package.
+
+**Registry availability:** The command above works once `skill-router@1.0.0-rc.1` is visible on [crates.io](https://crates.io/crates/skill-router). If the main package has not finished publishing yet, use the source installation below.
+
+### Install from Source (fallback / contributors)
+```bash
+cargo install --git https://github.com/callmetechnophile/skills.git --package skill-router
+```
+
+For advanced Rust integrators, the component crates remain separately addressable where published. They are implementation building blocks; ordinary CLI users should depend on the single `skill-router` entry point.
+
+*(On Windows without Visual Studio C++ Build Tools `link.exe`, use the GNU toolchain where appropriate. Minimum Supported Rust Version: `1.89`. See [CRATES_IO_ARCHITECTURE.md](docs/release/CRATES_IO_ARCHITECTURE.md) and [INSTALLATION_AND_RELEASE_GUIDE.md](docs/release/v0.5/INSTALLATION_AND_RELEASE_GUIDE.md).)*
 
 ### Rust Library Usage (`skill_router`)
 ```toml
