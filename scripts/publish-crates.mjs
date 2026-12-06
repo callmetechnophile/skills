@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 
@@ -23,67 +24,137 @@ export const PUBLISH_ORDER = [
 
 const args = new Set(process.argv.slice(2));
 const doPublish = args.has('--publish');
+const simulatePublish = args.has('--simulate-publish');
 const allowDirty = args.has('--allow-dirty');
 const toolchainArg = process.env.RUSTUP_TOOLCHAIN ? [`+${process.env.RUSTUP_TOOLCHAIN}`] : [];
 
-function runCargo(cargoArgs) {
-  execFileSync('cargo', [...toolchainArg, ...cargoArgs], {
+function runCargo(cargoArgs, capture = false) {
+  return execFileSync('cargo', [...toolchainArg, ...cargoArgs], {
     cwd: repoRoot,
-    stdio: 'inherit',
+    stdio: capture ? ['ignore', 'pipe', 'inherit'] : 'inherit',
+    encoding: capture ? 'utf8' : undefined,
     shell: false,
   });
 }
 
-// 1. Validate manifests, package names, and absence of publish = false
-const rootCargo = fs.readFileSync(path.join(repoRoot, 'Cargo.toml'), 'utf8');
-const versionMatch = rootCargo.match(/^version\s*=\s*"([^"]+)"/m);
-const workspaceVersion = versionMatch ? versionMatch[1] : null;
-if (!workspaceVersion) {
-  throw new Error('Could not determine workspace.package.version from Cargo.toml');
+function detectCargoAuth() {
+  const hasEnvToken = Boolean(process.env.CARGO_REGISTRY_TOKEN && process.env.CARGO_REGISTRY_TOKEN.trim().length > 0);
+  const cargoHome = process.env.CARGO_HOME && process.env.CARGO_HOME.trim()
+    ? process.env.CARGO_HOME.trim()
+    : path.join(os.homedir(), '.cargo');
+  const credToml = path.join(cargoHome, 'credentials.toml');
+  const credLegacy = path.join(cargoHome, 'credentials');
+  const hasCredFile = fs.existsSync(credToml) || fs.existsSync(credLegacy);
+  return {
+    configured: hasEnvToken || hasCredFile,
+    source: hasEnvToken ? 'CARGO_REGISTRY_TOKEN' : (hasCredFile ? 'cargo-credentials-file' : 'none'),
+  };
 }
 
-console.log(`Validated workspace version: ${workspaceVersion}`);
-
-for (const crate of PUBLISH_ORDER) {
-  const fullManifest = path.join(repoRoot, crate.manifest);
-  const content = fs.readFileSync(fullManifest, 'utf8');
-  if (!new RegExp(`^name\\s*=\\s*"${crate.name}"`, 'm').test(content)) {
-    throw new Error(`Manifest ${crate.manifest} does not declare name = "${crate.name}"`);
+async function waitForCratesIoPropagation(crateName, version, maxAttempts = 24, delayMs = 5000) {
+  const url = `https://crates.io/api/v1/crates/${encodeURIComponent(crateName)}/${encodeURIComponent(version)}`;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const res = await fetch(url, {
+        headers: { 'User-Agent': 'skill-router-release/1.0' },
+      });
+      if (res.ok) {
+        const body = await res.json();
+        if (body?.version?.num === version) {
+          console.log(`  Verified ${crateName}@${version} propagated to crates.io (attempt ${attempt}/${maxAttempts}).`);
+          return;
+        }
+      }
+    } catch {
+      // Transient network error while polling; retry until maxAttempts
+    }
+    if (attempt < maxAttempts) {
+      await new Promise((r) => setTimeout(r, delayMs));
+    }
   }
-  if (/^publish\s*=\s*false/m.test(content)) {
-    throw new Error(`Manifest ${crate.manifest} still has publish = false`);
+  throw new Error(`Timed out waiting for ${crateName}@${version} to propagate on crates.io.`);
+}
+
+async function main() {
+  const rootCargo = fs.readFileSync(path.join(repoRoot, 'Cargo.toml'), 'utf8');
+  const versionMatch = rootCargo.match(/^version\s*=\s*"([^"]+)"/m);
+  const workspaceVersion = versionMatch ? versionMatch[1] : null;
+  if (!workspaceVersion) {
+    throw new Error('Could not determine workspace.package.version from Cargo.toml');
   }
-}
 
-if (doPublish && !process.env.CARGO_REGISTRY_TOKEN) {
-  throw new Error('Refusing to run --publish without CARGO_REGISTRY_TOKEN set in environment.');
-}
+  const auth = detectCargoAuth();
+  console.log(`Validated workspace version: ${workspaceVersion}`);
+  console.log(`Cargo auth detected: ${auth.configured} (source: ${auth.source})`);
 
-// 2. List packaged files for every crate in topological order
-for (let i = 0; i < PUBLISH_ORDER.length; i++) {
-  const crate = PUBLISH_ORDER[i];
-  console.log(`\n[${i + 1}/${PUBLISH_ORDER.length}] Listing ${crate.name} (${crate.manifest})...`);
-  const listArgs = ['package', '--list', '--locked', '--manifest-path', crate.manifest];
-  if (allowDirty) listArgs.push('--allow-dirty');
-  runCargo(listArgs);
-
-  if (!doPublish && crate.leaf) {
-    const dryArgs = ['publish', '--dry-run', '--locked', '--manifest-path', crate.manifest];
-    if (allowDirty) dryArgs.push('--allow-dirty');
-    runCargo(dryArgs);
+  for (const crate of PUBLISH_ORDER) {
+    const fullManifest = path.join(repoRoot, crate.manifest);
+    const content = fs.readFileSync(fullManifest, 'utf8');
+    if (!new RegExp(`^name\\s*=\\s*"${crate.name}"`, 'm').test(content)) {
+      throw new Error(`Manifest ${crate.manifest} does not declare name = "${crate.name}"`);
+    }
+    if (/^publish\s*=\s*false/m.test(content)) {
+      throw new Error(`Manifest ${crate.manifest} still has publish = false`);
+    }
   }
-}
 
-if (!doPublish) {
-  console.log('\nVerifying full workspace .crate packaging together (tmp-registry)...');
-  const wsArgs = ['package', '--workspace', '--locked'];
-  if (allowDirty) wsArgs.push('--allow-dirty');
-  runCargo(wsArgs);
-  console.log(`\nAll ${PUBLISH_ORDER.length} crates passed packaging dry-run validation.`);
-} else {
+  if (doPublish && !auth.configured) {
+    throw new Error(
+      'Refusing to run --publish: neither CARGO_REGISTRY_TOKEN nor Cargo credentials (~/.cargo/credentials.toml) is configured.',
+    );
+  }
+
+  // Validate packaged file lists for every crate and ensure no .env or credential files are packaged
   for (let i = 0; i < PUBLISH_ORDER.length; i++) {
     const crate = PUBLISH_ORDER[i];
-    console.log(`\n[${i + 1}/${PUBLISH_ORDER.length}] Publishing ${crate.name} to crates.io...`);
-    runCargo(['publish', '--locked', '--manifest-path', crate.manifest]);
+    console.log(`\n[${i + 1}/${PUBLISH_ORDER.length}] Listing ${crate.name} (${crate.manifest})...`);
+    const listArgs = ['package', '--list', '--locked', '--manifest-path', crate.manifest];
+    if (allowDirty) listArgs.push('--allow-dirty');
+    const listed = runCargo(listArgs, true);
+    process.stdout.write(listed);
+    for (const line of listed.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      if (trimmed === '.env' || trimmed.startsWith('.env.') && trimmed !== '.env.example' || /credentials/i.test(trimmed)) {
+        throw new Error(`Blocked sensitive file in package list for ${crate.name}: ${trimmed}`);
+      }
+    }
+  }
+
+  // Full workspace publish dry-run (verifies all 13 crates together without uploading)
+  console.log('\nRunning full workspace cargo publish --workspace --dry-run --locked...');
+  const dryRunArgs = ['publish', '--workspace', '--dry-run', '--locked'];
+  if (allowDirty) dryRunArgs.push('--allow-dirty');
+  runCargo(dryRunArgs);
+
+  if (simulatePublish) {
+    console.log('\nSimulated topological publication order (no uploads performed):');
+    PUBLISH_ORDER.forEach((c, idx) => console.log(`  ${idx + 1}. ${c.name}@${workspaceVersion} -> wait crates.io propagation`));
+    return;
+  }
+
+  if (!doPublish) {
+    console.log(`\nAll ${PUBLISH_ORDER.length} crates passed cargo publish --workspace --dry-run validation.`);
+    return;
+  }
+
+  const published = [];
+  try {
+    for (let i = 0; i < PUBLISH_ORDER.length; i++) {
+      const crate = PUBLISH_ORDER[i];
+      console.log(`\n[${i + 1}/${PUBLISH_ORDER.length}] Publishing ${crate.name}@${workspaceVersion} to crates.io...`);
+      runCargo(['publish', '--locked', '--manifest-path', crate.manifest]);
+      published.push(`${crate.name}@${workspaceVersion}`);
+      if (i < PUBLISH_ORDER.length - 1) {
+        await waitForCratesIoPropagation(crate.name, workspaceVersion);
+      }
+    }
+    console.log('\nSuccessfully published all crates:', published);
+  } catch (err) {
+    console.error('\nPublication stopped due to error:', err instanceof Error ? err.message : String(err));
+    console.error('Crates published before failure:', published.length > 0 ? published : 'none');
+    process.exitCode = 1;
   }
 }
+
+main();
