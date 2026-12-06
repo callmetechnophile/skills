@@ -55,18 +55,18 @@ enum Commands {
         /// Task description to analyze
         #[arg(required = true)]
         task: Vec<String>,
-        #[arg(long, default_value = "auto")]
-        workflow: String,
+        #[arg(long)]
+        workflow: Option<String>,
     },
     /// Route task through triage, ranking, security, and activation planning
     Route {
         /// Task description to route
         #[arg(required = true)]
         task: Vec<String>,
-        #[arg(long, default_value = "auto")]
-        workflow: String,
-        #[arg(long, default_value = "antigravity")]
-        agent: String,
+        #[arg(long)]
+        workflow: Option<String>,
+        #[arg(long)]
+        agent: Option<String>,
         #[arg(long)]
         no_network: bool,
     },
@@ -75,8 +75,8 @@ enum Commands {
         /// Search query
         #[arg(required = true)]
         query: Vec<String>,
-        #[arg(long, default_value = "antigravity")]
-        agent: String,
+        #[arg(long)]
+        agent: Option<String>,
         #[arg(long, default_value_t = 10)]
         limit: usize,
     },
@@ -108,8 +108,8 @@ enum Commands {
         query: Vec<String>,
         #[arg(long)]
         db: Option<PathBuf>,
-        #[arg(long, default_value = "antigravity")]
-        agent: String,
+        #[arg(long)]
+        agent: Option<String>,
         #[arg(long, default_value_t = 10)]
         limit: usize,
         #[arg(long)]
@@ -162,8 +162,8 @@ enum Commands {
         repo: String,
         #[arg(long)]
         skill: String,
-        #[arg(long, default_value = "antigravity")]
-        agent: String,
+        #[arg(long)]
+        agent: Option<String>,
         /// Execute installation and write files/ledger
         #[arg(long)]
         execute: bool,
@@ -385,7 +385,8 @@ async fn main() {
     let result: Result<(), String> = match cli.command {
         Some(Commands::Sort { task, workflow }) => {
             let task_str = task.join(" ");
-            match router.sort(&task_str, Some(&workflow)) {
+            let wf = workflow.unwrap_or_else(|| cli.workflow.clone());
+            match router.sort(&task_str, Some(&wf)) {
                 Ok(triage) => {
                     if cli.json {
                         print_json(&triage)
@@ -425,8 +426,8 @@ async fn main() {
         }) => {
             let task_str = task.join(" ");
             let options = RouteOptions {
-                workflow: Some(workflow),
-                agent,
+                workflow: Some(workflow.unwrap_or_else(|| cli.workflow.clone())),
+                agent: agent.unwrap_or_else(|| cli.agent.clone()),
                 no_network: no_network || cli.no_network,
                 local_only: false,
                 strict_compatibility: true,
@@ -481,7 +482,8 @@ async fn main() {
             limit,
         }) => {
             let q_str = query.join(" ");
-            match router.find(&q_str, &agent, limit).await {
+            let eff_agent = agent.unwrap_or_else(|| cli.agent.clone());
+            match router.find(&q_str, &eff_agent, limit).await {
                 Ok(ranked) => {
                     if cli.json {
                         print_json(&ranked)
@@ -501,37 +503,41 @@ async fn main() {
             }
         }
         Some(Commands::SyncCatalog { limit, reset, db }) => {
-            match router.remote_registry.sync_catalog(limit, reset).await {
-                Ok(result) => {
-                    if let Some(db_path) = db {
-                        let mut store = router
-                            .open_sqlite_store(Some(&db_path))
-                            .map_err(|e| format!("Failed to open SQLite store: {}", e));
-                        if let Ok(ref mut st) = store {
-                            let idx = router.remote_registry.load_index_checked();
-                            if let Ok(loaded) = idx {
-                                let _ = st.upsert_batch(&loaded.skills);
-                            }
-                        }
-                    }
-                    if cli.json {
-                        print_json(&result)
-                    } else {
-                        println!(
-                            "Registry sync complete: {} skills indexed across {} page(s).",
-                            result.total_indexed, result.synced_pages
-                        );
-                        if !result.complete {
-                            println!(
-                                "Partial sync saved at next offset {}. Re-run sync-catalog to resume.",
-                                result.next_offset
-                            );
-                        }
-                        Ok(())
-                    }
+            (async {
+                let result = router
+                    .remote_registry
+                    .sync_catalog(limit, reset)
+                    .await
+                    .map_err(|e| format!("Sync error: {}", e))?;
+                if let Some(db_path) = db {
+                    let mut store = router
+                        .open_sqlite_store(Some(&db_path))
+                        .map_err(|e| format!("Failed to open SQLite store: {}", e))?;
+                    let loaded = router
+                        .remote_registry
+                        .load_index_checked()
+                        .map_err(|e| format!("Failed to load synced catalog index: {}", e))?;
+                    store
+                        .upsert_batch(&loaded.skills)
+                        .map_err(|e| format!("Failed to persist synced skills to SQLite: {}", e))?;
                 }
-                Err(e) => Err(format!("Sync error: {}", e)),
-            }
+                if cli.json {
+                    print_json(&result)
+                } else {
+                    println!(
+                        "Registry sync complete: {} skills indexed across {} page(s).",
+                        result.total_indexed, result.synced_pages
+                    );
+                    if !result.complete {
+                        println!(
+                            "Partial sync saved at next offset {}. Re-run sync-catalog to resume.",
+                            result.next_offset
+                        );
+                    }
+                    Ok(())
+                }
+            })
+            .await
         }
         Some(Commands::InstallSkill {
             repo,
@@ -560,6 +566,7 @@ async fn main() {
                 } else {
                     let exact_dir = resolution.exact_directory.unwrap_or_default();
                     let install_cmd = resolution.install_command.unwrap_or_default();
+                    let eff_agent = agent.unwrap_or_else(|| cli.agent.clone());
 
                     if !execute || dry_run {
                         if cli.json {
@@ -569,7 +576,7 @@ async fn main() {
                                 "targetSkill": skill,
                                 "exactDirectory": exact_dir,
                                 "installCommand": install_cmd,
-                                "targetAgent": agent,
+                                "targetAgent": eff_agent,
                                 "license": "UNSPECIFIED",
                                 "action": "Re-run with --execute to perform installation."
                             });
@@ -579,7 +586,7 @@ async fn main() {
                             println!("Repository: {}", repo);
                             println!("Requested Skill: {}", skill);
                             println!("Resolved Directory: {}", exact_dir);
-                            println!("Target Agent: {}", agent);
+                            println!("Target Agent: {}", eff_agent);
                             println!("Install Command: {}", install_cmd);
                             println!("License: UNSPECIFIED (verify upstream before executing)");
                             println!("\nDry run only. Re-run with --execute after reviewing the upstream source.");
@@ -602,7 +609,7 @@ async fn main() {
                         let options = InstallOptions {
                             repo,
                             skill,
-                            agent,
+                            agent: eff_agent,
                             force,
                             ..Default::default()
                         };
@@ -742,12 +749,23 @@ async fn main() {
                 .upsert_batch(&local_skills)
                 .map_err(|e| e.to_string())?;
             let mut imported_count = 0usize;
-            let json_src = import_json
-                .unwrap_or_else(|| cli.root.join("catalog").join("skillsdirectory-index.json"));
-            if json_src.is_file() {
+            if let Some(explicit_json) = import_json {
+                if !explicit_json.is_file() {
+                    return Err(format!(
+                        "Import JSON file not found: {}",
+                        explicit_json.display()
+                    ));
+                }
                 imported_count = store
-                    .import_json_index(&json_src)
+                    .import_json_index(&explicit_json)
                     .map_err(|e| e.to_string())?;
+            } else {
+                let default_json = cli.root.join("catalog").join("skillsdirectory-index.json");
+                if default_json.is_file() {
+                    imported_count = store
+                        .import_json_index(&default_json)
+                        .map_err(|e| e.to_string())?;
+                }
             }
             let rebuilt_count = if rebuild {
                 store.rebuild_corrupted_index().map_err(|e| e.to_string())?
@@ -803,10 +821,11 @@ async fn main() {
             model_path,
         }) => (|| -> Result<(), String> {
             let q_str = query.join(" ");
+            let eff_agent = agent.unwrap_or_else(|| cli.agent.clone());
             let opts = EnterpriseSearchOptions {
                 db_path: db,
                 model_dir: model_path,
-                agent,
+                agent: eff_agent,
                 limit,
                 candidate_limit: 200,
                 use_neural: neural && !no_neural,
@@ -1391,7 +1410,7 @@ async fn main() {
         None => {
             if cli.task_words.is_empty() {
                 eprintln!(
-                    "Usage: skill-router [sort|route|find|sync-catalog|install-skill|list-skills|verify-skills|check-updates] \"<task>\" [--json] [--workflow auto|single|multi]"
+                    "Usage: skill-router [sort|route|find|inspect|sync-catalog|index|search|catalog-stats|model-info|model-verify|model-install|install-skill|remove-skill|list-skills|verify-skills|recover|check-updates|doctor] \"<task>\" [--json] [--workflow auto|single|multi]"
                 );
                 process::exit(2);
             }

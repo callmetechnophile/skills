@@ -98,6 +98,12 @@ pub struct ModelManager;
 
 impl ModelManager {
     pub fn default_model_dir(root_dir: &Path) -> PathBuf {
+        if let Ok(env_dir) = std::env::var("SKILL_ROUTER_MODEL_DIR") {
+            let trimmed = env_dir.trim();
+            if !trimmed.is_empty() {
+                return PathBuf::from(trimmed);
+            }
+        }
         root_dir
             .join(".skill-router")
             .join("models")

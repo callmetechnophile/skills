@@ -28,9 +28,10 @@ jobs:
         run: |
           TAG_VER="${GITHUB_REF_NAME#v}"
           CARGO_VER="$(awk -F'"' '/^version = /{print $2; exit}' Cargo.toml)"
-          echo "Tag version: ${TAG_VER}, Cargo workspace version: ${CARGO_VER}"
-          if [ "${TAG_VER}" != "${CARGO_VER}" ]; then
-            echo "ERROR: Tag '${GITHUB_REF_NAME}' does not match Cargo.toml version '${CARGO_VER}'" >&2
+          PKG_VER="$(node -p "require('./package.json').version")"
+          echo "Tag version: ${TAG_VER}, Cargo workspace version: ${CARGO_VER}, package.json: ${PKG_VER}"
+          if [ "${TAG_VER}" != "${CARGO_VER}" ] || [ "${TAG_VER}" != "${PKG_VER}" ]; then
+            echo "ERROR: Tag '${GITHUB_REF_NAME}' does not match Cargo.toml ('${CARGO_VER}') or package.json ('${PKG_VER}')" >&2
             exit 1
           fi
 
@@ -97,7 +98,7 @@ jobs:
           PKG_NAME="skill-router-${TAG}-${{ matrix.target }}"
           mkdir -p "dist/${PKG_NAME}"
           cp "target/${{ matrix.target }}/release/${{ matrix.bin }}" "dist/${PKG_NAME}/"
-          cp LICENSE README.md docs/release/v0.5/INSTALLATION_AND_RELEASE_GUIDE.md "dist/${PKG_NAME}/"
+          cp LICENSE README.md ARCHITECTURE.md CHANGELOG.md "dist/${PKG_NAME}/"
           tar -C dist -czf "dist/${PKG_NAME}.tar.gz" "${PKG_NAME}"
           rm -rf "dist/${PKG_NAME}"
 
@@ -109,7 +110,7 @@ jobs:
           $pkgName = "skill-router-$tag-${{ matrix.target }}"
           New-Item -ItemType Directory -Force -Path "dist/$pkgName" | Out-Null
           Copy-Item "target/${{ matrix.target }}/release/${{ matrix.bin }}" "dist/$pkgName/"
-          Copy-Item LICENSE, README.md, docs/release/v0.5/INSTALLATION_AND_RELEASE_GUIDE.md "dist/$pkgName/"
+          Copy-Item LICENSE, README.md, ARCHITECTURE.md, CHANGELOG.md "dist/$pkgName/"
           Compress-Archive -Path "dist/$pkgName" -DestinationPath "dist/$pkgName.zip"
           Remove-Item -Recurse -Force "dist/$pkgName"
 

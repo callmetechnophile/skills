@@ -17,7 +17,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.5.0-rc.1"
+version = "1.0.0-rc.1"
 edition = "2021"
 authors = ["callmetechnophile"]
 license = "Apache-2.0"
@@ -26,18 +26,18 @@ documentation = "https://github.com/callmetechnophile/skills#readme"
 rust-version = "1.88"
 
 [workspace.dependencies]
-router-core = { version = "0.5.0-rc.1", path = "crates/router-core" }
-task-intelligence = { version = "0.5.0-rc.1", path = "crates/task-intelligence" }
-issue-analyzer = { version = "0.5.0-rc.1", path = "crates/issue-analyzer" }
-skill-registry = { version = "0.5.0-rc.1", path = "crates/skill-registry" }
-skill-discovery = { version = "0.5.0-rc.1", path = "crates/skill-discovery" }
-skill-ranking = { version = "0.5.0-rc.1", path = "crates/skill-ranking" }
-skill-security = { version = "0.5.0-rc.1", path = "crates/skill-security" }
-skill-activation = { version = "0.5.0-rc.1", path = "crates/skill-activation" }
-agent-orchestrator = { version = "0.5.0-rc.1", path = "crates/agent-orchestrator" }
-runtime-adapters = { version = "0.5.0-rc.1", path = "crates/runtime-adapters" }
-skill-lifecycle = { version = "0.5.0-rc.1", path = "crates/skill-lifecycle" }
-execution-engine = { version = "0.5.0-rc.1", path = "crates/execution-engine" }
+router-core = { version = "1.0.0-rc.1", path = "crates/router-core" }
+task-intelligence = { version = "1.0.0-rc.1", path = "crates/task-intelligence" }
+issue-analyzer = { version = "1.0.0-rc.1", path = "crates/issue-analyzer" }
+skill-registry = { version = "1.0.0-rc.1", path = "crates/skill-registry" }
+skill-discovery = { version = "1.0.0-rc.1", path = "crates/skill-discovery" }
+skill-ranking = { version = "1.0.0-rc.1", path = "crates/skill-ranking" }
+skill-security = { version = "1.0.0-rc.1", path = "crates/skill-security" }
+skill-activation = { version = "1.0.0-rc.1", path = "crates/skill-activation" }
+agent-orchestrator = { version = "1.0.0-rc.1", path = "crates/agent-orchestrator" }
+runtime-adapters = { version = "1.0.0-rc.1", path = "crates/runtime-adapters" }
+skill-lifecycle = { version = "1.0.0-rc.1", path = "crates/skill-lifecycle" }
+execution-engine = { version = "1.0.0-rc.1", path = "crates/execution-engine" }
 
 tokio = { version = "1.38", features = ["full"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "default-tls"] }

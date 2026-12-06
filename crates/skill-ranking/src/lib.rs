@@ -671,4 +671,54 @@ mod tests {
         assert!(result.selected.is_some());
         assert_eq!(result.selected.unwrap().skill.id, "sort-the-issue");
     }
+
+    #[test]
+    fn test_hybrid_ranker_edge_cases_and_coverage() {
+        let ranker = HybridRanker::new("antigravity");
+        assert!(ranker.rank(&[], "postgres", None, true).ranked.is_empty());
+
+        let skills = vec![
+            SkillMetadata {
+                id: "rejected-skill".to_string(),
+                name: "Postgres".to_string(),
+                description: "Postgres tuning".to_string(),
+                security_status: "REJECTED".to_string(),
+                ..Default::default()
+            },
+            SkillMetadata {
+                id: "codex-only".to_string(),
+                name: "Postgres".to_string(),
+                description: "Postgres tuning".to_string(),
+                security_status: "approved".to_string(),
+                supported_agents: Some(vec!["codex".to_string()]),
+                ..Default::default()
+            },
+            SkillMetadata {
+                id: "valid".to_string(),
+                name: "Postgres".to_string(),
+                description: "Postgres tuning".to_string(),
+                security_status: "approved".to_string(),
+                supported_agents: Some(vec!["antigravity".to_string()]),
+                ..Default::default()
+            },
+        ];
+
+        assert!(ranker.rank(&skills, "   ", None, true).ranked.is_empty());
+
+        let strict_res = ranker.rank(&skills, "postgres tuning", Some("antigravity"), true);
+        assert_eq!(strict_res.ranked.len(), 1);
+        assert_eq!(strict_res.ranked[0].skill.id, "valid");
+        assert_eq!(strict_res.rejections.len(), 2);
+
+        let relaxed_res = ranker.rank(&skills, "postgres tuning", Some("antigravity"), false);
+        assert_eq!(relaxed_res.ranked.len(), 2);
+
+        let matcher = LexicalMatcher::default();
+        assert_eq!(
+            matcher.compute_bm25_with_coverage(&skills, ""),
+            vec![(0.0, 0.0); 3]
+        );
+        let cov = matcher.compute_bm25_with_coverage(&skills, "postgres tuning");
+        assert!(cov[2].0 > 0.0 && cov[2].1 > 0.99);
+    }
 }

@@ -1103,4 +1103,90 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&temp_dir);
     }
+
+    #[test]
+    fn test_search_catalogue_end_to_end_fallback_and_abstention() {
+        let temp_dir = std::env::temp_dir().join(format!("test_sc_e2e_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&temp_dir).unwrap();
+        let db_path = temp_dir.join("catalogue.db");
+        let mut store = SqliteCatalogueStore::open(&db_path).unwrap();
+        store
+            .upsert_batch(&[
+                skill_registry::SkillMetadata {
+                    id: "pg-tune".to_string(),
+                    name: "Postgres Tuning".to_string(),
+                    description: "Postgres query optimization and B-tree index tuning".to_string(),
+                    security_status: "approved".to_string(),
+                    verified: true,
+                    ..Default::default()
+                },
+                skill_registry::SkillMetadata {
+                    id: "docker-ops".to_string(),
+                    name: "Docker Ops".to_string(),
+                    description: "Container runtime and compose".to_string(),
+                    security_status: "approved".to_string(),
+                    verified: true,
+                    ..Default::default()
+                },
+                skill_registry::SkillMetadata {
+                    id: "k8s-ops".to_string(),
+                    name: "Kubernetes Ops".to_string(),
+                    description: "Pod orchestration and ingress".to_string(),
+                    security_status: "approved".to_string(),
+                    verified: true,
+                    ..Default::default()
+                },
+            ])
+            .unwrap();
+        drop(store);
+
+        let router = SkillRouter::new(&temp_dir, true);
+        // 1. use_neural: true without ONNX/model falls back deterministically to BM25
+        let pos = router
+            .search_catalogue(
+                "postgres query optimization",
+                &EnterpriseSearchOptions {
+                    db_path: Some(db_path.clone()),
+                    use_neural: true,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert!(pos.fallback_used);
+        assert!(pos.fallback_reason.is_some());
+        assert!(!pos.abstained);
+        assert_eq!(pos.results[0].skill.id, "pg-tune");
+
+        // 2. Out-of-domain query abstains cleanly
+        let neg = router
+            .search_catalogue(
+                "beekeeping varroa mite oxalic acid",
+                &EnterpriseSearchOptions {
+                    db_path: Some(db_path.clone()),
+                    use_neural: false,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert!(neg.abstained);
+        assert!(neg.results.is_empty());
+        assert!(neg.abstention_reason.is_some());
+
+        // 3. Opt-in 3-gram mode runs cleanly
+        let ngram = router
+            .search_catalogue(
+                "postgres query optimization",
+                &EnterpriseSearchOptions {
+                    db_path: Some(db_path),
+                    use_neural: false,
+                    use_ngram: true,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert!(!ngram.abstained);
+        assert_eq!(ngram.mode_used, "hybrid-bm25-ngram");
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
 }

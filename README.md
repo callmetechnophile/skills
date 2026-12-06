@@ -10,7 +10,7 @@
 - **Technical Description:** Native Rust workspace for decomposing developer tasks, indexing and searching large skill catalogues (`3,241+` skills), scanning third-party skill instructions for security risks, and managing cross-process-safe local skill installations.
 - **Problem Statement:** AI coding agents need reliable, low-latency, offline-capable discovery and safe installation of domain-specific skills without silent ledger corruption, unbounded embedding memory spikes, or unvetted remote code execution.
 - **Intended Users:** AI agent runtime integrators (`antigravity`, `claude-code`, `codex`, `cursor`, `gemini-cli`, `copilot`), CLI developers, and retrieval/reliability researchers.
-- **Current Development Version:** Cargo workspace `0.5.0-rc.1` (`V0.5` engineering milestones merged on `main`; `v0.5.0` release tag **not yet created** pending `V0.5-AC-08`).
+- **Current Development Version:** Cargo workspace `1.0.0-rc.1` (V1 release candidate; `V0.5-AC-08` external human review explicitly **DEFERRED**).
 - **Repository:** https://github.com/callmetechnophile/skills
 - **License:** `Apache-2.0` (verified in `Cargo.toml`)
 
@@ -222,11 +222,14 @@ cargo run -q -p router-cli -- find "postgres" --limit 5 --json
 - **SQLite Database & Runtime Cache:** `catalog/skills.db` (SQLite WAL + FTS5 + cached `skill_embeddings`) and `catalog/skillsdirectory-index.json`.
 - **ONNX Model Directory (Optional):** `.skill-router/models/<model-id>/` (or `SKILL_ROUTER_MODEL_DIR`), populated only via explicit `model-install` with SHA-256 verification.
 - **Installed Skills & Transaction State:** `.agents/skills/<skill>/`, `.installed-skills.json` (ledger), `<ledger>.lock` (advisory lock), and `.skill-router-tx.json` (crash-recovery intent).
-- **User Configuration (Environment Variables):**
+- **User Configuration (Environment Variables — see [.env.example](.env.example)):**
   - `ORT_DYLIB_PATH`: Path to ONNX Runtime shared library (`ort` `load-dynamic`).
   - `SKILL_ROUTER_MODEL_DIR`: Override local ONNX model storage directory.
   - `SKILL_ROUTER_LOCK_TIMEOUT_MS`: Override advisory lock acquisition timeout (default `10000 ms`).
   - `SKILL_ROUTER_GITHUB_API_BASE`: Override GitHub API base URL (used in tests/mirrors).
+  - `SKILL_ROUTER_GITHUB_RAW_BASE`: Override GitHub raw content base URL (used in tests/mirrors).
+  - `GITHUB_TOKEN`: Optional GitHub personal access token for higher API rate limits.
+  - `NO_COLOR`: Disable ANSI colors in human-readable CLI output.
 
 ---
 
