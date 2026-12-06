@@ -7,42 +7,42 @@
   "scales": [
     {
       "corpus_size": 1000,
-      "ingest_ms": 114.4043,
-      "ingest_throughput_records_per_sec": 8740.930192309204,
+      "ingest_ms": 125.4253,
+      "ingest_throughput_records_per_sec": 7972.87309657621,
       "db_size_bytes": 921600,
-      "fts_bounded_p50_ms": 3.6828999999999996,
-      "fts_bounded_p95_ms": 11.957799999999999,
-      "fts_bounded_p99_ms": 15.0198,
-      "mrr_at_10": 1.0,
-      "recall_at_10": 0.7799999999999998,
-      "ndcg_at_10": 0.9364691447856984,
-      "peak_rss_mb": 12.3359375
+      "fts_bounded_p50_ms": 4.5137,
+      "fts_bounded_p95_ms": 13.268600000000001,
+      "fts_bounded_p99_ms": 14.292300000000001,
+      "mrr_at_10": 0.8,
+      "recall_at_10": 0.47999999999999987,
+      "ndcg_at_10": 0.7092933993393924,
+      "peak_rss_mb": 18.18359375
     },
     {
       "corpus_size": 10000,
-      "ingest_ms": 1327.2947,
-      "ingest_throughput_records_per_sec": 7534.1218495033545,
-      "db_size_bytes": 8056832,
-      "fts_bounded_p50_ms": 4.6749,
-      "fts_bounded_p95_ms": 46.449,
-      "fts_bounded_p99_ms": 49.8063,
-      "mrr_at_10": 1.0,
-      "recall_at_10": 0.7799999999999998,
-      "ndcg_at_10": 0.9364691447856984,
-      "peak_rss_mb": 22.0078125
+      "ingest_ms": 1508.6684,
+      "ingest_throughput_records_per_sec": 6628.361805682415,
+      "db_size_bytes": 8048640,
+      "fts_bounded_p50_ms": 5.6456,
+      "fts_bounded_p95_ms": 42.5856,
+      "fts_bounded_p99_ms": 45.4976,
+      "mrr_at_10": 0.8,
+      "recall_at_10": 0.47999999999999987,
+      "ndcg_at_10": 0.7092933993393924,
+      "peak_rss_mb": 27.125
     },
     {
       "corpus_size": 100000,
-      "ingest_ms": 16355.967400000001,
-      "ingest_throughput_records_per_sec": 6113.9764805351715,
-      "db_size_bytes": 80932864,
-      "fts_bounded_p50_ms": 6.1912,
-      "fts_bounded_p95_ms": 284.94390000000004,
-      "fts_bounded_p99_ms": 344.7188,
-      "mrr_at_10": 1.0,
-      "recall_at_10": 0.7799999999999998,
-      "ndcg_at_10": 0.9364691447856984,
-      "peak_rss_mb": 92.35546875
+      "ingest_ms": 17775.3536,
+      "ingest_throughput_records_per_sec": 5625.767129605793,
+      "db_size_bytes": 81674240,
+      "fts_bounded_p50_ms": 7.0519,
+      "fts_bounded_p95_ms": 302.2135,
+      "fts_bounded_p99_ms": 315.4062,
+      "mrr_at_10": 0.8,
+      "recall_at_10": 0.47999999999999987,
+      "ndcg_at_10": 0.7092933993393924,
+      "peak_rss_mb": 97.8359375
     }
   ]
 }
