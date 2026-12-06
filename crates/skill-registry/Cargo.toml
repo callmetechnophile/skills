@@ -1,5 +1,5 @@
 [package]
-name = "skill-registry"
+name = "skill-router-skill-registry"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
@@ -11,6 +11,9 @@ description = "Core skill metadata, frontmatter parsing, canonical SHA-256, and 
 keywords = ["ai-agents", "skills", "registry", "sha256"]
 categories = ["development-tools", "data-structures"]
 readme = "../../README.md"
+
+[lib]
+name = "skill_registry"
 
 [dependencies]
 serde = { workspace = true }

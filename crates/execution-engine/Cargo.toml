@@ -1,5 +1,5 @@
 [package]
-name = "execution-engine"
+name = "skill-router-execution-engine"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
@@ -11,7 +11,9 @@ description = "Multi-wave execution handoff formatting for Automatic Agent Skill
 keywords = ["ai-agents", "execution", "orchestration", "handoff"]
 categories = ["development-tools"]
 readme = "../../README.md"
-publish = false
+
+[lib]
+name = "execution_engine"
 
 [dependencies]
 issue-analyzer = { workspace = true }

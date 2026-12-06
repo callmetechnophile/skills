@@ -24,7 +24,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json && node scripts/sync-bundle.mjs",
     "prepack": "npm run build",
-    "test": "npm run build && node --test test/*.test.mjs"
+    "test": "npm run build && node scripts/run-tests.mjs"
   },
   "engines": {
     "node": ">=20"
@@ -37,8 +37,5 @@
   "devDependencies": {
     "@types/node": "^22.0.0",
     "typescript": "^5.7.0"
-  },
-  "dependencies": {
-    "automatic-agent-skill-router": "file:.."
   }
 }

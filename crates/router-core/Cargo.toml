@@ -1,5 +1,5 @@
 [package]
-name = "router-core"
+name = "skill-router-core"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
@@ -11,6 +11,9 @@ description = "End-to-end orchestration facade for Automatic Agent Skill Router"
 keywords = ["ai-agents", "skill-router", "orchestration", "search"]
 categories = ["development-tools"]
 readme = "../../README.md"
+
+[lib]
+name = "router_core"
 
 [features]
 default = []

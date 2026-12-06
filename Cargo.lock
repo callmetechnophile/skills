@@ -3,18 +3,6 @@
 version = 4
 
 [[package]]
-name = "agent-orchestrator"
-version = "1.0.0-rc.1"
-dependencies = [
- "issue-analyzer",
- "petgraph",
- "runtime-adapters",
- "serde",
- "serde_json",
- "thiserror 1.0.69",
-]
-
-[[package]]
 name = "aho-corasick"
 version = "1.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -290,19 +278,6 @@ checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
  "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "execution-engine"
-version = "1.0.0-rc.1"
-dependencies = [
- "agent-orchestrator",
- "issue-analyzer",
- "runtime-adapters",
- "serde",
- "serde_json",
- "skill-activation",
- "thiserror 1.0.69",
 ]
 
 [[package]]
@@ -701,16 +676,6 @@ name = "is_terminal_polyfill"
 version = "1.70.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a6cb138bb79a146c1bd460005623e142ef0181e3d0219cb493e02f7d08a35695"
-
-[[package]]
-name = "issue-analyzer"
-version = "1.0.0-rc.1"
-dependencies = [
- "serde",
- "serde_json",
- "task-intelligence",
- "thiserror 1.0.69",
-]
 
 [[package]]
 name = "itoa"
@@ -1123,67 +1088,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "router-cli"
-version = "1.0.0-rc.1"
-dependencies = [
- "agent-orchestrator",
- "chrono",
- "clap",
- "issue-analyzer",
- "router-core",
- "runtime-adapters",
- "serde",
- "serde_json",
- "skill-activation",
- "skill-discovery",
- "skill-lifecycle",
- "skill-ranking",
- "skill-registry",
- "skill-security",
- "task-intelligence",
- "tokio",
- "tracing",
- "uuid",
-]
-
-[[package]]
-name = "router-core"
-version = "1.0.0-rc.1"
-dependencies = [
- "agent-orchestrator",
- "execution-engine",
- "issue-analyzer",
- "runtime-adapters",
- "serde",
- "serde_json",
- "skill-activation",
- "skill-discovery",
- "skill-lifecycle",
- "skill-ranking",
- "skill-registry",
- "skill-security",
- "task-intelligence",
- "thiserror 1.0.69",
- "tokio",
- "tracing",
- "uuid",
-]
-
-[[package]]
 name = "rsqlite-vfs"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "353b74f9810d5b085b6c42c9d86a5f0fdb795553235cdd48753b32e3809d18a7"
 dependencies = [
  "thiserror 2.0.21",
-]
-
-[[package]]
-name = "runtime-adapters"
-version = "1.0.0-rc.1"
-dependencies = [
- "serde",
- "thiserror 1.0.69",
 ]
 
 [[package]]
@@ -1369,21 +1279,111 @@ dependencies = [
 ]
 
 [[package]]
-name = "skill-activation"
+name = "skill-router"
 version = "1.0.0-rc.1"
 dependencies = [
- "agent-orchestrator",
  "chrono",
- "runtime-adapters",
+ "clap",
  "serde",
  "serde_json",
- "skill-registry",
- "skill-security",
+ "skill-router-agent-orchestrator",
+ "skill-router-core",
+ "skill-router-issue-analyzer",
+ "skill-router-runtime-adapters",
+ "skill-router-skill-activation",
+ "skill-router-skill-discovery",
+ "skill-router-skill-lifecycle",
+ "skill-router-skill-ranking",
+ "skill-router-skill-registry",
+ "skill-router-skill-security",
+ "skill-router-task-intelligence",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "skill-router-agent-orchestrator"
+version = "1.0.0-rc.1"
+dependencies = [
+ "petgraph",
+ "serde",
+ "serde_json",
+ "skill-router-issue-analyzer",
+ "skill-router-runtime-adapters",
  "thiserror 1.0.69",
 ]
 
 [[package]]
-name = "skill-discovery"
+name = "skill-router-core"
+version = "1.0.0-rc.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "skill-router-agent-orchestrator",
+ "skill-router-execution-engine",
+ "skill-router-issue-analyzer",
+ "skill-router-runtime-adapters",
+ "skill-router-skill-activation",
+ "skill-router-skill-discovery",
+ "skill-router-skill-lifecycle",
+ "skill-router-skill-ranking",
+ "skill-router-skill-registry",
+ "skill-router-skill-security",
+ "skill-router-task-intelligence",
+ "thiserror 1.0.69",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "skill-router-execution-engine"
+version = "1.0.0-rc.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "skill-router-agent-orchestrator",
+ "skill-router-issue-analyzer",
+ "skill-router-runtime-adapters",
+ "skill-router-skill-activation",
+ "thiserror 1.0.69",
+]
+
+[[package]]
+name = "skill-router-issue-analyzer"
+version = "1.0.0-rc.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "skill-router-task-intelligence",
+ "thiserror 1.0.69",
+]
+
+[[package]]
+name = "skill-router-runtime-adapters"
+version = "1.0.0-rc.1"
+dependencies = [
+ "serde",
+ "thiserror 1.0.69",
+]
+
+[[package]]
+name = "skill-router-skill-activation"
+version = "1.0.0-rc.1"
+dependencies = [
+ "chrono",
+ "serde",
+ "serde_json",
+ "skill-router-agent-orchestrator",
+ "skill-router-runtime-adapters",
+ "skill-router-skill-registry",
+ "skill-router-skill-security",
+ "thiserror 1.0.69",
+]
+
+[[package]]
+name = "skill-router-skill-discovery"
 version = "1.0.0-rc.1"
 dependencies = [
  "async-trait",
@@ -1392,7 +1392,7 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
- "skill-registry",
+ "skill-router-skill-registry",
  "thiserror 1.0.69",
  "tokio",
  "tracing",
@@ -1400,7 +1400,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "skill-lifecycle"
+name = "skill-router-skill-lifecycle"
 version = "1.0.0-rc.1"
 dependencies = [
  "chrono",
@@ -1409,16 +1409,16 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
- "skill-discovery",
- "skill-registry",
- "skill-security",
+ "skill-router-skill-discovery",
+ "skill-router-skill-registry",
+ "skill-router-skill-security",
  "thiserror 1.0.69",
  "tokio",
  "uuid",
 ]
 
 [[package]]
-name = "skill-ranking"
+name = "skill-router-skill-ranking"
 version = "1.0.0-rc.1"
 dependencies = [
  "async-trait",
@@ -1426,12 +1426,12 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
- "skill-registry",
+ "skill-router-skill-registry",
  "thiserror 1.0.69",
 ]
 
 [[package]]
-name = "skill-registry"
+name = "skill-router-skill-registry"
 version = "1.0.0-rc.1"
 dependencies = [
  "async-trait",
@@ -1443,7 +1443,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "skill-security"
+name = "skill-router-skill-security"
 version = "1.0.0-rc.1"
 dependencies = [
  "chrono",
@@ -1451,8 +1451,19 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
- "skill-registry",
+ "skill-router-skill-registry",
  "thiserror 1.0.69",
+]
+
+[[package]]
+name = "skill-router-task-intelligence"
+version = "1.0.0-rc.1"
+dependencies = [
+ "async-trait",
+ "serde",
+ "serde_json",
+ "thiserror 1.0.69",
+ "uuid",
 ]
 
 [[package]]
@@ -1539,17 +1550,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
-]
-
-[[package]]
-name = "task-intelligence"
-version = "1.0.0-rc.1"
-dependencies = [
- "async-trait",
- "serde",
- "serde_json",
- "thiserror 1.0.69",
- "uuid",
 ]
 
 [[package]]

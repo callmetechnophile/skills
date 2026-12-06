@@ -57,10 +57,27 @@ try {
     assert.equal(nodeSort.workflow, t.expected_workflow);
   }
 
-  // 3. Search & abstention parity on repository corpus
+  // 3. Search & abstention parity on deterministic temporary corpus
+  const pgSkillDir = path.join(tmpDir, 'skills', 'core', 'postgres-tuning');
+  const gitSkillDir = path.join(tmpDir, 'skills', 'core', 'git-workflow');
+  fs.mkdirSync(pgSkillDir, { recursive: true });
+  fs.mkdirSync(gitSkillDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(pgSkillDir, 'SKILL.md'),
+    '---\nname: postgres-tuning\ndescription: Postgres query optimization, EXPLAIN ANALYZE, and index tuning\ntags: [postgres, sql, optimization]\n---\nUse EXPLAIN ANALYZE to optimize Postgres queries.',
+  );
+  fs.writeFileSync(
+    path.join(gitSkillDir, 'SKILL.md'),
+    '---\nname: git-workflow\ndescription: Git branching, rebasing, and pull request workflows\ntags: [git, vcs]\n---\nManage Git branches cleanly.',
+  );
+
+  // Index the exact same temporary corpus in both runtimes
+  runJson(rustBin, ['--root', tmpDir, '--no-network', '--json'], ['index']);
+  runJson(process.execPath, [nodeCli, '--root', tmpDir, '--no-network', '--json'], ['index']);
+
   for (const sc of fixtures.search_cases) {
-    const rustSearch = runJson(rustBin, ['--root', repoRoot, '--no-network', '--json'], ['search', sc.query]);
-    const nodeSearch = runJson(process.execPath, [nodeCli, '--root', repoRoot, '--no-network', '--json'], ['search', sc.query]);
+    const rustSearch = runJson(rustBin, ['--root', tmpDir, '--no-network', '--json'], ['search', sc.query]);
+    const nodeSearch = runJson(process.execPath, [nodeCli, '--root', tmpDir, '--no-network', '--json'], ['search', sc.query]);
 
     assert.equal(rustSearch.abstained, sc.expect_abstained, `Rust abstention mismatch for "${sc.query}"`);
     assert.equal(nodeSearch.abstained, sc.expect_abstained, `Node abstention mismatch for "${sc.query}"`);

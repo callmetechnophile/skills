@@ -188,6 +188,22 @@ test('external launcher enforces policy, --authorize, allowlist, and non-shell e
     );
     assert.equal(res.exit_code, 0);
     assert.equal(res.stdout, 'ok');
+
+    // Nonzero exit code
+    const nonzero = executeExternalBundle(
+      { executable: process.execPath, args: ['-e', 'process.stderr.write("err"); process.exit(7)'], authorize: true },
+      cfgEnabled,
+    );
+    assert.equal(nonzero.exit_code, 7);
+    assert.equal(nonzero.stderr, 'err');
+    assert.equal(nonzero.timed_out, false);
+
+    // Timeout enforcement
+    const timedOut = executeExternalBundle(
+      { executable: process.execPath, args: ['-e', 'setTimeout(() => {}, 5000)'], timeoutMs: 150, authorize: true },
+      cfgEnabled,
+    );
+    assert.equal(timedOut.timed_out, true);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

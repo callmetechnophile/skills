@@ -1,5 +1,5 @@
 [package]
-name = "skill-ranking"
+name = "skill-router-skill-ranking"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
@@ -11,6 +11,9 @@ description = "BM25, 3-gram, and optional ONNX hybrid skill retrieval and rankin
 keywords = ["ai-agents", "bm25", "ranking", "onnx", "embeddings"]
 categories = ["algorithms", "text-processing"]
 readme = "../../README.md"
+
+[lib]
+name = "skill_ranking"
 
 [features]
 default = []

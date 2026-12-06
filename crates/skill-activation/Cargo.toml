@@ -1,5 +1,5 @@
 [package]
-name = "skill-activation"
+name = "skill-router-skill-activation"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
@@ -11,7 +11,9 @@ description = "Skill activation planning and directory hash verification"
 keywords = ["ai-agents", "skills", "activation", "verification"]
 categories = ["development-tools"]
 readme = "../../README.md"
-publish = false
+
+[lib]
+name = "skill_activation"
 
 [dependencies]
 skill-registry = { workspace = true }
