@@ -15,14 +15,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           components: rustfmt
 
-      - name: Validate Tag Matches Cargo Workspace Version
+      - name: Validate Tag Matches Cargo Workspace Version, package.json & CHANGELOG.md
         if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
         run: |
@@ -32,6 +32,10 @@ jobs:
           echo "Tag version: ${TAG_VER}, Cargo workspace version: ${CARGO_VER}, package.json: ${PKG_VER}"
           if [ "${TAG_VER}" != "${CARGO_VER}" ] || [ "${TAG_VER}" != "${PKG_VER}" ]; then
             echo "ERROR: Tag '${GITHUB_REF_NAME}' does not match Cargo.toml ('${CARGO_VER}') or package.json ('${PKG_VER}')" >&2
+            exit 1
+          fi
+          if ! grep -qF "## [${TAG_VER}]" CHANGELOG.md; then
+            echo "ERROR: CHANGELOG.md is missing '## [${TAG_VER}]' section" >&2
             exit 1
           fi
 
@@ -66,10 +70,10 @@ jobs:
             bin: skill-router.exe
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           targets: ${{ matrix.target }}
 
@@ -77,11 +81,13 @@ jobs:
         run: cargo build --release -p router-cli --locked --target ${{ matrix.target }}
 
       - name: Smoke Test Release Binary (Unix)
-        if: matrix.archive == 'tar.gz' && matrix.target != 'aarch64-apple-darwin'
+        if: matrix.archive == 'tar.gz'
         shell: bash
         run: |
-          "target/${{ matrix.target }}/release/${{ matrix.bin }}" --version
-          "target/${{ matrix.target }}/release/${{ matrix.bin }}" --help >/dev/null
+          BIN_PATH="target/${{ matrix.target }}/release/${{ matrix.bin }}"
+          test -x "${BIN_PATH}"
+          "${BIN_PATH}" --version
+          "${BIN_PATH}" --help >/dev/null
 
       - name: Smoke Test Release Binary (Windows)
         if: matrix.archive == 'zip'
@@ -100,6 +106,8 @@ jobs:
           cp "target/${{ matrix.target }}/release/${{ matrix.bin }}" "dist/${PKG_NAME}/"
           cp LICENSE README.md ARCHITECTURE.md CHANGELOG.md "dist/${PKG_NAME}/"
           tar -C dist -czf "dist/${PKG_NAME}.tar.gz" "${PKG_NAME}"
+          tar -tzf "dist/${PKG_NAME}.tar.gz" | grep -q "${PKG_NAME}/${{ matrix.bin }}"
+          tar -tvzf "dist/${PKG_NAME}.tar.gz" | grep "${PKG_NAME}/${{ matrix.bin }}" | grep -qE '^-rwx|^-r.x'
           rm -rf "dist/${PKG_NAME}"
 
       - name: Package Archive (Windows)
@@ -112,10 +120,13 @@ jobs:
           Copy-Item "target/${{ matrix.target }}/release/${{ matrix.bin }}" "dist/$pkgName/"
           Copy-Item LICENSE, README.md, ARCHITECTURE.md, CHANGELOG.md "dist/$pkgName/"
           Compress-Archive -Path "dist/$pkgName" -DestinationPath "dist/$pkgName.zip"
+          Expand-Archive -Path "dist/$pkgName.zip" -DestinationPath "dist/verify"
+          if (-not (Test-Path "dist/verify/$pkgName/${{ matrix.bin }}")) { throw "Missing binary in zip" }
+          Remove-Item -Recurse -Force "dist/verify"
           Remove-Item -Recurse -Force "dist/$pkgName"
 
       - name: Upload Build Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: release-${{ matrix.target }}
           path: dist/skill-router-*
@@ -129,20 +140,25 @@ jobs:
       contents: write
     steps:
       - name: Download All Build Artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: release-assets
           merge-multiple: true
 
-      - name: Generate SHA256SUMS.txt
+      - name: Verify Expected Target Archives, Generate & Verify SHA256SUMS.txt
         shell: bash
         run: |
           cd release-assets
+          for target in x86_64-unknown-linux-gnu aarch64-apple-darwin x86_64-apple-darwin; do
+            ls skill-router-*-${target}.tar.gz >/dev/null 2>&1 || { echo "Missing archive for ${target}" >&2; exit 1; }
+          done
+          ls skill-router-*-x86_64-pc-windows-msvc.zip >/dev/null 2>&1 || { echo "Missing archive for x86_64-pc-windows-msvc" >&2; exit 1; }
           sha256sum skill-router-* > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Upload Checksummed Release Bundle
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: release-bundle-with-checksums
           path: release-assets/*
@@ -150,7 +166,7 @@ jobs:
 
       - name: Create GitHub Release (Tag Builds Only)
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           files: release-assets/*
           generate_release_notes: true

@@ -356,6 +356,7 @@ impl SqliteCatalogueStore {
         let rowid = existing_rowid.unwrap_or_else(|| tx.last_insert_rowid());
 
         let mut seen_tags = HashSet::new();
+        let mut clean_tags = Vec::new();
         for tag in &skill.tags {
             let clean = tag.trim();
             if !clean.is_empty() && seen_tags.insert(clean.to_string()) {
@@ -363,10 +364,11 @@ impl SqliteCatalogueStore {
                     .map_err(map_rusqlite_err)?
                     .execute(params![skill.id, clean])
                     .map_err(map_rusqlite_err)?;
+                clean_tags.push(clean);
             }
         }
 
-        let tags_joined = skill.tags.join(" ");
+        let tags_joined = clean_tags.join(" ");
         tx.prepare_cached(
             "INSERT INTO skills_fts(rowid, id, name, description, tags) VALUES(?1, ?2, ?3, ?4, ?5)",
         )
@@ -438,20 +440,12 @@ impl SqliteCatalogueStore {
             .map(|t| t.replace('"', ""))
             .filter(|t| !t.is_empty())
             .collect();
-        let multi: Vec<String> = raw_tokens
-            .iter()
-            .filter(|t| t.chars().count() > 1)
+        raw_tokens
+            .into_iter()
+            .filter(|t| t.chars().any(|c| c.is_alphanumeric()))
             .map(|t| format!("\"{}\"*", t))
-            .collect();
-        let selected = if !multi.is_empty() {
-            multi
-        } else {
-            raw_tokens
-                .into_iter()
-                .map(|t| format!("\"{}\"*", t))
-                .collect()
-        };
-        selected.join(" OR ")
+            .collect::<Vec<String>>()
+            .join(" OR ")
     }
 
     pub fn import_json_index<P: AsRef<Path>>(
@@ -510,6 +504,20 @@ impl SqliteCatalogueStore {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(map_rusqlite_err)?;
         for emb in embeddings {
+            if emb.model_id.trim().is_empty() || emb.content_sha256.trim().is_empty() {
+                return Err(CatalogStoreError::InvalidMetadata(format!(
+                    "Empty model_id or content_sha256 for embedding '{}'",
+                    emb.skill_id
+                )));
+            }
+            if emb.dims == 0 || emb.dims != emb.vector.len() {
+                return Err(CatalogStoreError::InvalidMetadata(format!(
+                    "Embedding dimension mismatch for '{}': dims={}, len={}",
+                    emb.skill_id,
+                    emb.dims,
+                    emb.vector.len()
+                )));
+            }
             let mut blob = Vec::with_capacity(emb.vector.len() * 4);
             for &v in &emb.vector {
                 if !v.is_finite() {
@@ -570,7 +578,7 @@ impl SqliteCatalogueStore {
                 .optional()
                 .map_err(map_rusqlite_err)?;
             if let Some((skill_id, model_id, dims_i, blob, sha)) = row {
-                if dims_i <= 0 {
+                if dims_i <= 0 || sha.trim().is_empty() {
                     continue;
                 }
                 let dims = dims_i as usize;
@@ -760,7 +768,7 @@ impl CatalogueStore for SqliteCatalogueStore {
                 SELECT s.id, s.name, s.slug, s.description, s.path, s.repository_raw,
                        s.skill_directory, s.license, s.verified, s.supported_agents_json,
                        s.stars, s.security_status, s.registry, s.source,
-                       COALESCE((SELECT group_concat(st.tag, char(31)) FROM skill_tags st WHERE st.skill_id = s.id), '')
+                       COALESCE((SELECT group_concat(tag, char(31)) FROM (SELECT st.tag AS tag FROM skill_tags st WHERE st.skill_id = s.id ORDER BY st.tag ASC)), '')
                 FROM skills_fts f
                 JOIN skills s ON s.id = f.id
                 WHERE skills_fts MATCH ?1
@@ -839,7 +847,8 @@ impl CatalogueStore for SqliteCatalogueStore {
                 r#"
                 SELECT s.id, s.name, s.slug, s.description, s.path, s.repository_raw,
                        s.skill_directory, s.license, s.verified, s.supported_agents_json,
-                       s.stars, s.security_status, s.registry, s.source
+                       s.stars, s.security_status, s.registry, s.source,
+                       COALESCE((SELECT group_concat(tag, char(31)) FROM (SELECT st.tag AS tag FROM skill_tags st WHERE st.skill_id = s.id ORDER BY st.tag ASC)), '')
                 FROM skills s
                 WHERE (?1 IS NULL OR s.registry = ?1)
                   AND (?2 IS NULL OR s.security_status = ?2)
@@ -861,15 +870,20 @@ impl CatalogueStore for SqliteCatalogueStore {
                     eff_limit,
                     offset as i64
                 ],
-                Self::row_to_skill,
+                |r| {
+                    let mut s = Self::row_to_skill(r)?;
+                    let tags_joined: String = r.get(14)?;
+                    if !tags_joined.is_empty() {
+                        s.tags = tags_joined.split('\x1f').map(|t| t.to_string()).collect();
+                    }
+                    Ok(s)
+                },
             )
             .map_err(map_rusqlite_err)?;
 
         let mut items = Vec::new();
         for row in rows {
-            let mut s = row.map_err(map_rusqlite_err)?;
-            s.tags = Self::load_tags_for_skill(&conn, &s.id)?;
-            items.push(s);
+            items.push(row.map_err(map_rusqlite_err)?);
         }
         Ok(CatalogPage {
             items,
@@ -1326,5 +1340,28 @@ mod tests {
         assert!(got_corrupt.is_empty(), "NaN cache entry must be rejected");
         let fetched_s1 = store.get_by_id("s1").unwrap().unwrap();
         assert_eq!(fetched_s1.supported_agents, Some(Vec::new()));
+
+        // Rebuild corrupted index restores doc_count and FTS entries
+        {
+            let conn = store.lock_conn().unwrap();
+            conn.execute("DELETE FROM skills_fts", []).unwrap();
+            conn.execute(
+                "UPDATE index_metadata SET doc_count = 999 WHERE index_name = 'skills_fts'",
+                [],
+            )
+            .unwrap();
+        }
+        let rebuilt = store.rebuild_corrupted_index().unwrap();
+        assert_eq!(rebuilt, 1);
+        let doc_count_meta: i64 = store
+            .lock_conn()
+            .unwrap()
+            .query_row(
+                "SELECT doc_count FROM index_metadata WHERE index_name = 'skills_fts'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(doc_count_meta, 1);
     }
 }

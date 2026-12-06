@@ -97,16 +97,25 @@ impl SkillRouter {
         let root = root_dir.as_ref().to_path_buf();
         let api_base = std::env::var("SKILL_ROUTER_GITHUB_API_BASE")
             .unwrap_or_else(|_| "https://api.github.com".to_string());
+        let raw_base = std::env::var("SKILL_ROUTER_GITHUB_RAW_BASE")
+            .unwrap_or_else(|_| "https://raw.githubusercontent.com".to_string());
         Self {
             root_dir: root.clone(),
             sorter: IssueSorter::new(),
             local_registry: LocalRegistry::new(&root),
             installed_registry: InstalledRegistry::new(&root),
             remote_registry: SkillsDirectoryRegistry::new(&root, no_network),
-            directory_resolver: DirectoryResolver::with_config(api_base, 15, no_network),
+            directory_resolver: DirectoryResolver::with_config(api_base.clone(), 15, no_network),
             scanner: TrustScanner::new(),
             policy: TrustPolicy::new(),
-            tracker: InstalledTracker::new(&root),
+            tracker: InstalledTracker::with_config(
+                &root,
+                root.join(".installed-skills.json"),
+                api_base,
+                raw_base,
+                15,
+                no_network,
+            ),
         }
     }
 
@@ -343,6 +352,7 @@ impl SkillRouter {
                                 exact_directory: None,
                                 install_command: None,
                                 trust_status: "UNSCANNED".to_string(),
+                                commit_sha: None,
                                 content_hash: None,
                                 verified: false,
                                 instruction_payload: None,
@@ -362,6 +372,7 @@ impl SkillRouter {
                         exact_directory: skill.skill_directory.clone(),
                         install_command: None,
                         trust_status: "UNSCANNED".to_string(),
+                        commit_sha: None,
                         content_hash: None,
                         verified: false,
                         instruction_payload: None,
@@ -392,6 +403,7 @@ impl SkillRouter {
                             exact_directory: None,
                             install_command: None,
                             trust_status: "UNSCANNED".to_string(),
+                            commit_sha: None,
                             content_hash: None,
                             verified: false,
                             instruction_payload: None,
@@ -412,6 +424,7 @@ impl SkillRouter {
                             exact_directory: resolution.exact_directory,
                             install_command: resolution.install_command,
                             trust_status: "UNSCANNED".to_string(),
+                            commit_sha: None,
                             content_hash: None,
                             verified: false,
                             instruction_payload: None,
@@ -431,6 +444,7 @@ impl SkillRouter {
                     exact_directory: None,
                     install_command: None,
                     trust_status: "UNSCANNED".to_string(),
+                    commit_sha: None,
                     content_hash: None,
                     verified: false,
                     instruction_payload: None,
@@ -1187,6 +1201,75 @@ mod tests {
         assert!(!ngram.abstained);
         assert_eq!(ngram.mode_used, "hybrid-bm25-ngram");
 
+        // 4. SkillRouter::new propagates no_network to tracker
+        let offline_router = SkillRouter::new(&temp_dir, true);
+        assert!(offline_router.tracker.no_network);
+
         let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_embed_missing_candidates_with_fallback_mismatched_batch_len() {
+        struct MismatchBatchProvider;
+        impl skill_ranking::embedding_provider::EmbeddingProvider for MismatchBatchProvider {
+            fn model_id(&self) -> &str {
+                "mismatch-test"
+            }
+            fn model_revision(&self) -> &str {
+                "rev1"
+            }
+            fn dimensions(&self) -> usize {
+                2
+            }
+            fn embed_one(
+                &self,
+                _text: &str,
+            ) -> Result<Vec<f32>, skill_ranking::embedding_provider::EmbeddingError> {
+                Ok(vec![1.0, 0.0])
+            }
+            fn embed_batch(
+                &self,
+                _texts: &[&str],
+            ) -> Result<Vec<Vec<f32>>, skill_ranking::embedding_provider::EmbeddingError>
+            {
+                // Intentionally return wrong count (1 instead of 2) to trigger per-item fallback
+                Ok(vec![vec![1.0, 0.0]])
+            }
+        }
+
+        let db_path =
+            std::env::temp_dir().join(format!("router-core-mismatch-{}.db", uuid::Uuid::new_v4()));
+        let mut store = SqliteCatalogueStore::open(&db_path).unwrap();
+        let s1 = skill_registry::SkillMetadata {
+            id: "s1".to_string(),
+            name: "s1".to_string(),
+            ..Default::default()
+        };
+        let s2 = skill_registry::SkillMetadata {
+            id: "s2".to_string(),
+            name: "s2".to_string(),
+            ..Default::default()
+        };
+        store.upsert(&s1).unwrap();
+        store.upsert(&s2).unwrap();
+        let missing = vec![&s1, &s2];
+        let mut candidate_texts = std::collections::HashMap::new();
+        candidate_texts.insert("s1".to_string(), ("s1".to_string(), "sha1".to_string()));
+        candidate_texts.insert("s2".to_string(), ("s2".to_string(), "sha2".to_string()));
+        let mut cached = std::collections::HashMap::new();
+        let mut warnings = Vec::new();
+        embed_missing_candidates_with_fallback(
+            &MismatchBatchProvider,
+            &mut store,
+            &missing,
+            &candidate_texts,
+            &mut cached,
+            &mut warnings,
+        );
+        assert_eq!(cached.len(), 2);
+        assert!(warnings
+            .iter()
+            .any(|w| w.contains("falling back to per-item embedding")));
+        let _ = std::fs::remove_file(&db_path);
     }
 }

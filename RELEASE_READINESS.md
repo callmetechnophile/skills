@@ -83,23 +83,23 @@ All executed on `release/v1-candidate` with Windows GNU toolchain (`+stable-x86_
 ## 7. Automated Test Suite Results
 
 ### 7.1 Rust Workspace Tests (`cargo test --workspace --locked`)
-- **Total Observed:** `130 passed`, `0 failed`, `1 ignored`
+- **Total Observed:** `136 passed`, `0 failed`, `1 ignored`
   - `agent-orchestrator`: 2 passed
   - `execution-engine`: 2 passed
   - `issue-analyzer`: 2 passed
   - `router-cli` (unit): 3 passed
   - `router-cli` (`cli_integration`): 12 passed
   - `router-cli` (`offline_onnx_integration`): 1 passed, 1 ignored (`test_live_offline_onnx_inference_and_determinism` — requires installed local `all-MiniLM-L6-v2` model, `--features onnx`, and `ORT_DYLIB_PATH`)
-  - `router-core`: 8 passed
+  - `router-core`: 9 passed
   - `runtime-adapters`: 1 passed
   - `skill-activation`: 6 passed
   - `skill-discovery`: 8 passed
-  - `skill-lifecycle` (unit): 42 passed
+  - `skill-lifecycle` (unit): 44 passed
   - `skill-lifecycle` (`m0_concurrency_repro`): 1 passed
   - `skill-lifecycle` (`m1_durability_tests`): 5 passed
-  - `skill-ranking`: 27 passed
+  - `skill-ranking`: 29 passed
   - `skill-registry`: 3 passed
-  - `skill-security`: 4 passed
+  - `skill-security`: 5 passed
   - `task-intelligence`: 3 passed
 
 ### 7.2 CLI Smoke Checks (`target/release/skill-router.exe`)
@@ -120,8 +120,8 @@ All executed on `release/v1-candidate` with Windows GNU toolchain (`+stable-x86_
 ## 8. Performance & Benchmark Gates
 
 Executed `cargo +stable-x86_64-pc-windows-gnu bench -p router-core --bench router_benchmarks -- --enforce-thresholds`:
-- **Cold-start (100 samples):** `P50=0.059ms`, `P95=0.145ms`, `P99=0.227ms` (limit `< 20.0ms`) -> **PASS**
-- **BM25 10k (100 samples):** `P50=5.343ms`, `P95=8.049ms`, `P99=8.819ms` (limit `< 50.0ms`) -> **PASS**
+- **Cold-start (100 samples):** `P50=0.061ms`, `P95=0.131ms`, `P99=0.169ms` (limit `< 20.0ms`) -> **PASS**
+- **BM25 10k (100 samples):** `P50=7.407ms`, `P95=10.728ms`, `P99=14.277ms` (limit `< 50.0ms`) -> **PASS**
 
 ---
 
@@ -163,10 +163,10 @@ Executed `cargo +stable-x86_64-pc-windows-gnu bench -p router-core --bench route
 | Category | Status | Notes |
 | :--- | :--- | :--- |
 | Build, Fmt, Clippy (`-D warnings`), Docs | **PASS** | Windows GNU toolchain, `--locked` |
-| Rust Unit & Integration Tests | **PASS** | 130 passed, 0 failed, 1 ignored (live ONNX) |
+| Rust Unit & Integration Tests | **PASS** | 136 passed, 0 failed, 1 ignored (live ONNX) |
 | Node.js Parity, Index & Legacy Suites | **PASS** | 7/7 parity, 7/7 router tests, 33/33 legacy, 3241 skills verified |
 | Python V0.5 Annotation Validation | **PASS** | Package check + 17/17 pipeline tests |
-| Performance Thresholds (`RUST-AC-17`) | **PASS** | Cold-start P99 `0.227ms`, BM25 10k P99 `8.819ms` |
+| Performance Thresholds (`RUST-AC-17`) | **PASS** | Cold-start P99 `0.169ms`, BM25 10k P99 `14.277ms` |
 | Security & Packaging Readiness | **PASS** | Guards verified; `cargo-audit`/`cargo-deny` deferred locally |
 | UI & Responsive Verification | **NOT APPLICABLE** | CLI-only workspace |
 | External AC-08 Human Review | **DEFERRED** | Preserved untouched per release policy |

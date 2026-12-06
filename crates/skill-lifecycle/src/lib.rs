@@ -285,6 +285,9 @@ fn is_windows_invalid_segment(segment: &str) -> bool {
     {
         return true;
     }
+    if segment.ends_with(' ') || segment.ends_with('.') {
+        return true;
+    }
     let trimmed = segment.trim_end_matches([' ', '.']);
     if trimmed.is_empty() {
         return true;
@@ -648,6 +651,8 @@ impl InstalledTracker {
         let backup_dir = self.root_dir.join(&backup_rel);
 
         if tx.stage == TxStage::RolledBack {
+            let canon_root = std::fs::canonicalize(&self.root_dir)?;
+            self.validate_ancestor_containment(&canon_root, &staging_rel)?;
             if Self::path_exists_no_follow(&staging_dir)? {
                 Self::remove_path_any(&staging_dir)?;
             }
@@ -659,8 +664,6 @@ impl InstalledTracker {
             let canon_root = std::fs::canonicalize(&self.root_dir)?;
             self.validate_ancestor_containment(&canon_root, &dest_rel)?;
             self.validate_ancestor_containment(&canon_root, &backup_rel)?;
-            let canon_root = std::fs::canonicalize(&self.root_dir)?;
-            self.validate_ancestor_containment(&canon_root, &dest_rel)?;
 
             let ledger = self.load_ledger_unlocked()?;
             let still_in_ledger = ledger.installed.iter().any(|s| s.skill_id == tx.skill_id);
@@ -692,6 +695,8 @@ impl InstalledTracker {
 
         let canon_root = std::fs::canonicalize(&self.root_dir)?;
         self.validate_ancestor_containment(&canon_root, &dest_rel)?;
+        self.validate_ancestor_containment(&canon_root, &staging_rel)?;
+        self.validate_ancestor_containment(&canon_root, &backup_rel)?;
 
         let ledger = self.load_ledger_unlocked()?;
         let committed_in_ledger = ledger.installed.iter().any(|s| {
@@ -947,7 +952,8 @@ impl InstalledTracker {
         skill: InstalledSkill,
         expected_prev_hash: Option<&str>,
     ) -> Result<Vec<InstalledSkill>, LifecycleError> {
-        if skill.trust_status == "REJECTED" || skill.trust_status == "QUARANTINED" {
+        let normalized_trust = skill.trust_status.trim().to_ascii_uppercase();
+        if normalized_trust != "APPROVED" && normalized_trust != "RESTRICTED" {
             return Err(LifecycleError::SecurityRejected(format!(
                 "Cannot commit skill '{}' with blocked trust status '{}'.",
                 skill.name, skill.trust_status
@@ -1519,12 +1525,14 @@ impl InstalledTracker {
             || skill_name.contains('/')
             || skill_name.contains('\\')
             || skill_name.chars().any(|c| c.is_control())
+            || is_windows_invalid_segment(&skill_name)
         {
             return Err(LifecycleError::InvalidPath(format!(
                 "Unsafe resolved skill directory name '{}'.",
                 skill_name
             )));
         }
+        let _ = validate_relative_dir_path(&format!(".agents/skills/{}", skill_name))?;
 
         // Stage 2: Select files belonging strictly to exact_dir and validate paths
         let prefix = if exact_dir == "." {
@@ -2466,6 +2474,19 @@ impl InstalledTracker {
         })?;
 
         let status = res.status().as_u16();
+        let rate_limited = status == 429
+            || (status == 403
+                && res
+                    .headers()
+                    .get("x-ratelimit-remaining")
+                    .and_then(|v| v.to_str().ok())
+                    == Some("0"));
+        if rate_limited {
+            return Err(LifecycleError::UpstreamRateLimited(format!(
+                "GitHub raw download rate-limited retrieving '{}' from {}/{} (HTTP {}).",
+                file_path, owner, repo, status
+            )));
+        }
         if !res.status().is_success() {
             return Err(LifecycleError::UpstreamHttp {
                 status,
@@ -5277,5 +5298,99 @@ mod tests {
         assert_eq!(tracker.list_skills().unwrap().len(), 1);
 
         let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_windows_reserved_names_invalid_chars_and_trust_monotonicity() {
+        for reserved in [
+            "CON",
+            "con",
+            "PRN",
+            "AUX",
+            "NUL",
+            "COM1",
+            "COM9",
+            "LPT1",
+            "LPT9",
+            "con.md",
+            "bad<name",
+            "bad>name",
+            "bad:name",
+            "bad\"name",
+            "bad|name",
+            "bad?name",
+            "bad*name",
+            "trailing ",
+            "trailing.",
+        ] {
+            let rel = format!(".agents/skills/{}", reserved);
+            assert!(
+                validate_relative_dir_path(&rel).is_err(),
+                "expected InvalidPath for {:?}",
+                reserved
+            );
+        }
+
+        // Valid name still passes
+        assert!(validate_relative_dir_path(".agents/skills/my-valid-skill").is_ok());
+
+        // Exhaustive trust severity monotonic ordering
+        let ordered = [
+            TrustStatus::Approved,
+            TrustStatus::Restricted,
+            TrustStatus::Unscanned,
+            TrustStatus::Scanning,
+            TrustStatus::Quarantined,
+            TrustStatus::Rejected,
+        ];
+        for (i, &a) in ordered.iter().enumerate() {
+            for (j, &b) in ordered.iter().enumerate() {
+                let expected = if j > i { b } else { a };
+                assert_eq!(worse_trust_status(a, b), expected);
+            }
+        }
+    }
+
+    #[test]
+    fn test_recovery_rejects_symlinked_staging_ancestor() {
+        let temp_dir = std::env::temp_dir().join(format!(
+            "skill-lifecycle-recovery-symlink-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let outside_dir = std::env::temp_dir().join(format!(
+            "skill-lifecycle-recovery-outside-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(temp_dir.join(".agents")).unwrap();
+        std::fs::create_dir_all(&outside_dir).unwrap();
+
+        let agents_skills_link = temp_dir.join(".agents/skills");
+        if !create_dangling_symlink_for_test(&outside_dir, &agents_skills_link) {
+            let _ = std::fs::remove_dir_all(&temp_dir);
+            let _ = std::fs::remove_dir_all(&outside_dir);
+            return;
+        }
+
+        let tracker = create_test_tracker(&temp_dir);
+        tracker
+            .write_tx_intent_unlocked(&PendingTx {
+                tx_id: "tx-sym".to_string(),
+                operation: TxOperation::Install,
+                stage: TxStage::RolledBack,
+                skill_id: "owner/repo:safe".to_string(),
+                dest_rel_dir: ".agents/skills/safe".to_string(),
+                staging_rel_dir: ".agents/skills/.staging.test".to_string(),
+                backup_rel_dir: ".agents/skills/.backup.test".to_string(),
+                expected_hash: "0".repeat(64),
+                had_existing_dir: false,
+            })
+            .unwrap();
+
+        let res = tracker.recover();
+        assert!(matches!(res, Err(LifecycleError::InvalidPath(_))));
+        assert!(outside_dir.exists());
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+        let _ = std::fs::remove_dir_all(&outside_dir);
     }
 }

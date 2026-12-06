@@ -170,6 +170,7 @@ mod tests {
             exact_directory: None,
             install_command: None,
             trust_status: "APPROVED".to_string(),
+            commit_sha: None,
             content_hash: Some("hash1".to_string()),
             verified: true,
             instruction_payload: Some(payload1),

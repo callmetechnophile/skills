@@ -106,57 +106,106 @@ impl Default for LexicalMatcher {
 }
 
 impl LexicalMatcher {
-    pub fn tokenize(&self, text: &str) -> Vec<String> {
-        let cleaned: String = text
-            .to_lowercase()
-            .chars()
-            .map(|c| {
-                if c.is_ascii_alphanumeric() || c == '+' || c == '#' || c == '.' || c == '-' {
-                    c
-                } else {
-                    ' '
-                }
-            })
-            .collect();
+    fn is_combining_or_joiner(c: char) -> bool {
+        matches!(
+            c,
+            '\u{0300}'..='\u{036F}'
+                | '\u{0900}'..='\u{0903}'
+                | '\u{093A}'..='\u{094F}'
+                | '\u{0951}'..='\u{0957}'
+                | '\u{0962}'..='\u{0963}'
+                | '\u{0981}'..='\u{0983}'
+                | '\u{09BC}'..='\u{09C4}'
+                | '\u{09CB}'..='\u{09CD}'
+                | '\u{0A01}'..='\u{0A03}'
+                | '\u{0A3C}'..='\u{0A4D}'
+                | '\u{0A81}'..='\u{0A83}'
+                | '\u{0ABC}'..='\u{0ACD}'
+                | '\u{0B01}'..='\u{0B03}'
+                | '\u{0B3C}'..='\u{0B4D}'
+                | '\u{0B82}'..='\u{0BCD}'
+                | '\u{0C00}'..='\u{0C04}'
+                | '\u{0C3E}'..='\u{0C4D}'
+                | '\u{0C81}'..='\u{0C83}'
+                | '\u{0CBC}'..='\u{0CCD}'
+                | '\u{0D00}'..='\u{0D03}'
+                | '\u{0D3B}'..='\u{0D4D}'
+                | '\u{200C}'..='\u{200D}'
+        )
+    }
 
-        cleaned
-            .split_whitespace()
-            .filter(|t| t.len() > 1)
+    fn is_token_char(c: char) -> bool {
+        c.is_alphanumeric() || Self::is_combining_or_joiner(c) || matches!(c, '+' | '#' | '.' | '-')
+    }
+
+    pub fn tokenize(&self, text: &str) -> Vec<String> {
+        let lower = text.to_lowercase();
+        let raw: Vec<String> = lower
+            .split(|c: char| !Self::is_token_char(c))
+            .filter(|t| !t.is_empty() && t.chars().any(|c| c.is_alphanumeric()))
             .map(|s| s.to_string())
+            .collect();
+        let has_multi_ascii = raw.iter().any(|t| t.is_ascii() && t.chars().count() > 1);
+        raw.into_iter()
+            .filter(|t| !t.is_ascii() || !has_multi_ascii || t.chars().count() > 1)
             .collect()
     }
 
     fn scan_field_tokens(
         text: &str,
         weight: f32,
-        query_tokens: &[&[u8]],
+        query_tokens: &[String],
+        query_bytes: &[&[u8]],
         min_q_len: usize,
         max_q_len: usize,
         q_tfs: &mut [f32],
     ) -> f32 {
-        let mut field_len = 0.0f32;
-        let bytes = text.as_bytes();
-        let mut i = 0;
-        let n = bytes.len();
+        if text.is_ascii() && query_tokens.iter().all(|q| q.is_ascii()) {
+            let mut field_len = 0.0f32;
+            let bytes = text.as_bytes();
+            let mut i = 0;
+            let n = bytes.len();
 
-        while i < n {
-            while i < n && !TOKEN_BYTE_TABLE[bytes[i] as usize] {
-                i += 1;
-            }
-            let start = i;
-            while i < n && TOKEN_BYTE_TABLE[bytes[i] as usize] {
-                i += 1;
-            }
-            let len = i - start;
-            if len > 1 {
-                field_len += weight;
-                if len >= min_q_len && len <= max_q_len {
+            while i < n {
+                while i < n && !TOKEN_BYTE_TABLE[bytes[i] as usize] {
+                    i += 1;
+                }
+                let start = i;
+                while i < n && TOKEN_BYTE_TABLE[bytes[i] as usize] {
+                    i += 1;
+                }
+                let len = i - start;
+                if len > 0 {
                     let tok = &bytes[start..i];
-                    for (q_idx, qb) in query_tokens.iter().enumerate() {
-                        if qb.len() == len && tok.eq_ignore_ascii_case(qb) {
-                            q_tfs[q_idx] += weight;
+                    if tok.iter().any(|b| b.is_ascii_alphanumeric()) {
+                        if len > 1 || min_q_len == 1 {
+                            field_len += weight;
+                        }
+                        if len >= min_q_len && len <= max_q_len {
+                            for (q_idx, qb) in query_bytes.iter().enumerate() {
+                                if qb.len() == len && tok.eq_ignore_ascii_case(qb) {
+                                    q_tfs[q_idx] += weight;
+                                }
+                            }
                         }
                     }
+                }
+            }
+            return field_len;
+        }
+
+        let mut field_len = 0.0f32;
+        let lower = text.to_lowercase();
+        for tok in lower.split(|c: char| !Self::is_token_char(c)) {
+            if tok.is_empty() || !tok.chars().any(|c| c.is_alphanumeric()) {
+                continue;
+            }
+            if !tok.is_ascii() || tok.chars().count() > 1 || min_q_len == 1 {
+                field_len += weight;
+            }
+            for (q_idx, q) in query_tokens.iter().enumerate() {
+                if tok == q {
+                    q_tfs[q_idx] += weight;
                 }
             }
         }
@@ -190,14 +239,30 @@ impl LexicalMatcher {
 
         for (doc_idx, s) in skills.iter().enumerate() {
             let row = &mut doc_q_tfs[doc_idx * q_len..(doc_idx + 1) * q_len];
-            let mut dlen =
-                Self::scan_field_tokens(&s.name, 3.0, &query_bytes, min_q_len, max_q_len, row);
+            let mut dlen = Self::scan_field_tokens(
+                &s.name,
+                3.0,
+                &query_tokens,
+                &query_bytes,
+                min_q_len,
+                max_q_len,
+                row,
+            );
             for tag in &s.tags {
-                dlen += Self::scan_field_tokens(tag, 2.0, &query_bytes, min_q_len, max_q_len, row);
+                dlen += Self::scan_field_tokens(
+                    tag,
+                    2.0,
+                    &query_tokens,
+                    &query_bytes,
+                    min_q_len,
+                    max_q_len,
+                    row,
+                );
             }
             dlen += Self::scan_field_tokens(
                 &s.description,
                 1.0,
+                &query_tokens,
                 &query_bytes,
                 min_q_len,
                 max_q_len,
@@ -312,18 +377,23 @@ impl Default for EmbeddingMatcher {
 
 impl EmbeddingMatcher {
     fn to_ngram_vector(&self, text: &str, n: usize) -> HashMap<String, f32> {
-        let cleaned: String = text
+        let chars: Vec<char> = text
             .to_lowercase()
             .chars()
-            .filter(|c| c.is_ascii_alphanumeric())
+            .filter(|c| c.is_alphanumeric() || LexicalMatcher::is_combining_or_joiner(*c))
             .collect();
         let mut vec = HashMap::new();
-        if cleaned.len() < n {
+        if chars.is_empty() || n == 0 {
             return vec;
         }
-        for i in 0..=(cleaned.len() - n) {
-            let gram = &cleaned[i..i + n];
-            *vec.entry(gram.to_string()).or_insert(0.0) += 1.0;
+        if chars.len() < n {
+            let short: String = chars.into_iter().collect();
+            *vec.entry(short).or_insert(0.0) += 1.0;
+            return vec;
+        }
+        for window in chars.windows(n) {
+            let gram: String = window.iter().collect();
+            *vec.entry(gram).or_insert(0.0) += 1.0;
         }
         vec
     }
@@ -355,12 +425,17 @@ impl EmbeddingMatcher {
         skills: &[SkillMetadata],
         query: &str,
     ) -> Vec<(SkillMetadata, f32)> {
-        let query_vec = self.to_ngram_vector(query, 3);
+        let q_len = query
+            .chars()
+            .filter(|c| c.is_alphanumeric() || LexicalMatcher::is_combining_or_joiner(*c))
+            .count();
+        let eff_n = q_len.clamp(1, 3);
+        let query_vec = self.to_ngram_vector(query, eff_n);
         skills
             .iter()
             .map(|s| {
                 let text = format!("{} {} {}", s.name, s.description, s.tags.join(" "));
-                let doc_vec = self.to_ngram_vector(&text, 3);
+                let doc_vec = self.to_ngram_vector(&text, eff_n);
                 let sim = self.cosine_similarity(&query_vec, &doc_vec);
                 (s.clone(), sim.clamp(0.0, 1.0))
             })
@@ -575,9 +650,16 @@ impl HybridRanker {
         }
 
         scored.sort_by(|a, b| {
-            b.relevance_score
-                .partial_cmp(&a.relevance_score)
-                .unwrap_or(std::cmp::Ordering::Equal)
+            let ord = match (a.relevance_score.is_finite(), b.relevance_score.is_finite()) {
+                (true, true) => b
+                    .relevance_score
+                    .partial_cmp(&a.relevance_score)
+                    .unwrap_or(std::cmp::Ordering::Equal),
+                (true, false) => std::cmp::Ordering::Less,
+                (false, true) => std::cmp::Ordering::Greater,
+                (false, false) => std::cmp::Ordering::Equal,
+            };
+            ord.then_with(|| a.skill.id.cmp(&b.skill.id))
         });
 
         let selected = scored.first().cloned();
@@ -720,5 +802,88 @@ mod tests {
         );
         let cov = matcher.compute_bm25_with_coverage(&skills, "postgres tuning");
         assert!(cov[2].0 > 0.0 && cov[2].1 > 0.99);
+    }
+
+    #[test]
+    fn test_unicode_cjk_indic_accented_and_single_char_tokenization() {
+        let matcher = LexicalMatcher::default();
+        assert_eq!(matcher.tokenize("---"), Vec::<String>::new());
+        assert_eq!(matcher.tokenize("c"), vec!["c"]);
+        assert_eq!(matcher.tokenize("日本語"), vec!["日本語"]);
+        assert_eq!(matcher.tokenize("हिन्दी"), vec!["हिन्दी"]);
+        assert_eq!(matcher.tokenize("café rust"), vec!["café", "rust"]);
+
+        let unicode_skills = vec![
+            SkillMetadata {
+                id: "s-c".to_string(),
+                name: "C".to_string(),
+                description: "C systems programming".to_string(),
+                security_status: "approved".to_string(),
+                ..Default::default()
+            },
+            SkillMetadata {
+                id: "s-cjk".to_string(),
+                name: "日本語ガイド".to_string(),
+                description: "日本語 テキスト処理".to_string(),
+                security_status: "approved".to_string(),
+                ..Default::default()
+            },
+            SkillMetadata {
+                id: "s-indic".to_string(),
+                name: "हिन्दी".to_string(),
+                description: "हिन्दी भाषा उपकरण".to_string(),
+                security_status: "approved".to_string(),
+                ..Default::default()
+            },
+            SkillMetadata {
+                id: "s-latin".to_string(),
+                name: "Café".to_string(),
+                description: "Résumé parser in café".to_string(),
+                security_status: "approved".to_string(),
+                ..Default::default()
+            },
+        ];
+
+        let c_scores = matcher.compute_bm25_with_coverage(&unicode_skills, "c");
+        assert!(c_scores[0].0 > 0.0);
+
+        let cjk_scores = matcher.compute_bm25_with_coverage(&unicode_skills, "日本語");
+        assert!(cjk_scores[1].0 > 0.0);
+
+        let indic_scores = matcher.compute_bm25_with_coverage(&unicode_skills, "हिन्दी");
+        assert!(indic_scores[2].0 > 0.0);
+
+        let latin_scores = matcher.compute_bm25_with_coverage(&unicode_skills, "café");
+        assert!(latin_scores[3].0 > 0.0);
+
+        let emb = EmbeddingMatcher;
+        let sim_cjk = emb.compute_similarity(&unicode_skills, "日本語");
+        assert!(sim_cjk[1].1 > 0.0);
+        let sim_single = emb.compute_similarity(&unicode_skills, "c");
+        assert!(sim_single[0].1 > 0.0);
+
+        // Deterministic tie-breaking in HybridRanker with NaN weight sanitized
+        let mut ranker = HybridRanker::new("antigravity");
+        ranker.weights.relevance = f32::NAN;
+        let equal_skills = vec![
+            SkillMetadata {
+                id: "z-skill".to_string(),
+                name: "rust".to_string(),
+                description: "rust tool".to_string(),
+                security_status: "approved".to_string(),
+                ..Default::default()
+            },
+            SkillMetadata {
+                id: "a-skill".to_string(),
+                name: "rust".to_string(),
+                description: "rust tool".to_string(),
+                security_status: "approved".to_string(),
+                ..Default::default()
+            },
+        ];
+        let tied = ranker.rank(&equal_skills, "rust", None, false);
+        assert_eq!(tied.ranked.len(), 2);
+        assert_eq!(tied.ranked[0].skill.id, "a-skill");
+        assert_eq!(tied.ranked[1].skill.id, "z-skill");
     }
 }

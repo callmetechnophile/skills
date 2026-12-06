@@ -1,6 +1,6 @@
-# Skill Router — Installation and Release Guide (V0.5-rc)
+# Skill Router — Installation and Release Guide (V1-rc)
 
-> **Release Status:** Engineering milestones M0–M3 and post-merge hardening are merged on `main`, and workspace metadata is staged at `0.5.0-rc.1`. **`v0.5.0` is NOT yet tagged or published** (`git tag -l` contains only `v0.2.0`) because `V0.5-AC-08` (independent multi-reviewer blinded human annotation) remains `NOT VERIFIED`.
+> **Release Status:** Workspace metadata is staged at `1.0.0-rc.1` for the V1 release candidate (`release/v1-candidate` / `feat/remediation-master`). **`v1.0.0-rc.1` is NOT yet tagged or published** (`git tag -l` contains only `v0.2.0`), and `V0.5-AC-08` (independent multi-reviewer blinded human annotation) remains explicitly **DEFERRED** on draft `PR #17`.
 
 ---
 
@@ -48,7 +48,7 @@ cargo +stable-x86_64-pc-windows-gnu install --path crates/router-cli
 - `x86_64-apple-darwin`
 - `x86_64-pc-windows-msvc`
 
-Each archive packages the `skill-router` binary together with `LICENSE` and `README.md`, and the workflow generates `SHA256SUMS.txt`. Once a release tag is published, verify downloaded archives before extracting:
+Each archive packages the `skill-router` binary together with `LICENSE`, `README.md`, `ARCHITECTURE.md`, and `CHANGELOG.md`, and the workflow generates and verifies `SHA256SUMS.txt`. Once a release tag is published, verify downloaded archives before extracting:
 ```bash
 # Linux / macOS
 sha256sum -c SHA256SUMS.txt
@@ -57,7 +57,7 @@ sha256sum -c SHA256SUMS.txt
 Get-FileHash .\skill-router-*.zip -Algorithm SHA256
 ```
 
-*(Note: No `v0.5.0` binary release is published yet; `v0.5.0` remains untagged pending `V0.5-AC-08`. `aarch64-unknown-linux-gnu` is not yet in the CI release matrix.)*
+*(Note: No V1 binary release is published yet; `v1.0.0-rc.1` remains untagged pending maintainer release approval, and `V0.5-AC-08` remains deferred. `aarch64-unknown-linux-gnu` is not yet in the CI release matrix.)*
 
 ---
 
@@ -107,8 +107,8 @@ Skill Router is a **strictly CLI-only architecture** (no GUI or web dashboard; `
   2. **Skill Catalogue:** `skills/core/` and `skills/community/` (`3,241` tracked skills) + `router.md`.
   3. **SQLite Database & Runtime Cache:** `catalog/skills.db` (FTS5 + cached `skill_embeddings`) and `catalog/skillsdirectory-index.json`.
   4. **ONNX Model (Optional):** `.skill-router/models/<model-id>/` (or `SKILL_ROUTER_MODEL_DIR`).
-  5. **User Configuration:** Environment variables (`ORT_DYLIB_PATH`, `SKILL_ROUTER_MODEL_DIR`, `SKILL_ROUTER_LOCK_TIMEOUT_MS`, `SKILL_ROUTER_GITHUB_API_BASE`) and `--root` / `--agent` / `--no-network` flags.
-  6. **Installed Skill Directories & Lifecycle State:** `.agents/skills/<skill>/`, `.installed-skills.json`, `<ledger>.lock`, and `.skill-router-tx.json` (`Prepared` / `Committed` / `RolledBack`). Uninstalling `router-cli` via `cargo uninstall` never deletes user skill data or configuration.
+  5. **User Configuration:** Environment variables (`ORT_DYLIB_PATH`, `SKILL_ROUTER_MODEL_DIR`, `SKILL_ROUTER_LOCK_TIMEOUT_MS`, `SKILL_ROUTER_GITHUB_API_BASE`, `SKILL_ROUTER_GITHUB_RAW_BASE`, `SKILL_ROUTER_REGISTRY_URL`, `GITHUB_TOKEN`, `NO_COLOR`) and `--root` / `--agent` / `--no-network` flags.
+  6. **Installed Skill Directories & Lifecycle State:** `.agents/skills/<skill>/`, `.installed-skills.json`, `<ledger>.lock`, and `.skill-router-tx.json` (`Prepared` / `Committed` / `RolledBack`). Uninstalling `router-cli` via `cargo uninstall` never deletes user skill data or configuration. To roll back the CLI binary itself, re-install a prior tag with `cargo install --git https://github.com/callmetechnophile/skills.git --tag <prev-tag> --package router-cli --force` or restore the prior release archive binary.
 - **Filesystem Boundary Hardening:** Uninstall backup staging (`uninstall_skill`) validates ancestor containment and stages `.remove-backup.<tx_id>` in the validated parent directory (#14), `inspect` validates `SKILL.md` symlink containment within the canonical workspace root, and `remove-skill --dry-run` enforces the same `plan_uninstall` validation rules as actual removal (#15). `V0.5-AC-08` remains `NOT VERIFIED — DEFERRED`.
 - **Pre/Post-Upgrade Verification & Diagnostics:**
   ```bash

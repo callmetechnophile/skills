@@ -1,4 +1,4 @@
-# Agent Instructions — Automatic Agent Skill Router (V0.5-rc)
+# Agent Instructions — Automatic Agent Skill Router (V1-rc)
 
 This file provides instructions for AI coding agents (Antigravity, Claude Code, Codex, Cursor, Gemini CLI, Copilot) operating inside this repository.
 

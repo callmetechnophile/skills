@@ -67,8 +67,6 @@ enum Commands {
         workflow: Option<String>,
         #[arg(long)]
         agent: Option<String>,
-        #[arg(long)]
-        no_network: bool,
     },
     /// Find and rank skills across local and remote registries
     Find {
@@ -112,9 +110,9 @@ enum Commands {
         agent: Option<String>,
         #[arg(long, default_value_t = 10)]
         limit: usize,
-        #[arg(long)]
+        #[arg(long, conflicts_with = "no_neural")]
         neural: bool,
-        #[arg(long)]
+        #[arg(long, conflicts_with = "neural")]
         no_neural: bool,
         #[arg(long)]
         ngram: bool,
@@ -422,13 +420,12 @@ async fn main() {
             task,
             workflow,
             agent,
-            no_network,
         }) => {
             let task_str = task.join(" ");
             let options = RouteOptions {
                 workflow: Some(workflow.unwrap_or_else(|| cli.workflow.clone())),
                 agent: agent.unwrap_or_else(|| cli.agent.clone()),
-                no_network: no_network || cli.no_network,
+                no_network: cli.no_network,
                 local_only: false,
                 strict_compatibility: true,
             };
@@ -1409,9 +1406,9 @@ async fn main() {
         }
         None => {
             if cli.task_words.is_empty() {
-                eprintln!(
-                    "Usage: skill-router [sort|route|find|inspect|sync-catalog|index|search|catalog-stats|model-info|model-verify|model-install|install-skill|remove-skill|list-skills|verify-skills|recover|check-updates|doctor] \"<task>\" [--json] [--workflow auto|single|multi]"
-                );
+                use clap::CommandFactory;
+                let _ = Cli::command().print_help();
+                eprintln!();
                 process::exit(2);
             }
             let task_str = cli.task_words.join(" ");
@@ -1445,7 +1442,11 @@ async fn main() {
     };
 
     if let Err(e) = result {
-        eprintln!("Error: {}", e);
+        if cli.json {
+            eprintln!("{}", serde_json::json!({ "error": e }));
+        } else {
+            eprintln!("Error: {}", e);
+        }
         process::exit(1);
     }
 }

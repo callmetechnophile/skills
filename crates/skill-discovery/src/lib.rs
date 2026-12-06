@@ -478,12 +478,11 @@ pub struct SkillsDirectoryRegistry {
 
 impl SkillsDirectoryRegistry {
     pub fn new<P: AsRef<Path>>(root_dir: P, no_network: bool) -> Self {
-        Self::with_endpoint(
-            root_dir,
-            no_network,
-            "https://www.skillsdirectory.com/api/registry",
-            15,
-        )
+        let endpoint = std::env::var("SKILL_ROUTER_REGISTRY_URL")
+            .ok()
+            .filter(|v| !v.trim().is_empty())
+            .unwrap_or_else(|| "https://www.skillsdirectory.com/api/registry".to_string());
+        Self::with_endpoint(root_dir, no_network, endpoint, 15)
     }
 
     pub fn with_endpoint<P: AsRef<Path>>(
@@ -681,7 +680,20 @@ impl SkillsDirectoryRegistry {
                 .get(&url)
                 .header("Accept", "application/json")
                 .send()
-                .await?;
+                .await
+                .map_err(|e| {
+                    if e.is_timeout() {
+                        DiscoveryError::Resolution {
+                            code: "TIMEOUT".to_string(),
+                            message: format!(
+                                "Catalog request timed out after {}s: {}",
+                                self.timeout_secs, e
+                            ),
+                        }
+                    } else {
+                        DiscoveryError::Network(e)
+                    }
+                })?;
 
             let status = res.status().as_u16();
             if !res.status().is_success() {
