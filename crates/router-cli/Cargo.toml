@@ -1,5 +1,5 @@
 [package]
-name = "router-cli"
+name = "skill-router"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
@@ -7,7 +7,7 @@ license.workspace = true
 repository.workspace = true
 documentation.workspace = true
 rust-version.workspace = true
-description = "CLI binary (skill-router) for Automatic Agent Skill Router"
+description = "Public CLI and library facade for Automatic Agent Skill Router"
 keywords = ["ai-agents", "cli", "skill-router", "sqlite"]
 categories = ["command-line-utilities", "development-tools"]
 readme = "../../README.md"
@@ -15,6 +15,10 @@ readme = "../../README.md"
 [features]
 default = []
 onnx = ["router-core/onnx", "skill-ranking/onnx"]
+
+[lib]
+name = "skill_router"
+path = "src/lib.rs"
 
 [[bin]]
 name = "skill-router"

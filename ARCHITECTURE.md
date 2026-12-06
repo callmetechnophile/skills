@@ -15,8 +15,8 @@ Skill Router is a **CLI-only, 13-crate Rust workspace** (`skill-router` binary) 
 9. `agent-orchestrator` — Dependency DAG topological scheduling and Mode A/B/C selection.
 10. `runtime-adapters` — Target runtime adapters (`antigravity`, `claude-code`, `codex`, `cursor`, `gemini-cli`, `copilot`).
 11. `execution-engine` — Multi-wave execution plan formatting and handoff.
-12. `router-core` — `SkillRouter` orchestration facade (`sort`, `route`, `find`, `search_catalogue`).
-13. `router-cli` — `skill-router` Clap CLI binary (18 subcommands, `--json`, `NO_COLOR` / `IsTerminal`).
+12. `skill-router-core` (`router_core`) — `SkillRouter` orchestration facade (`sort`, `route`, `find`, `search_catalogue`).
+13. `skill-router` (`skill_router`) — `skill-router` Clap CLI binary (20 subcommands, `--json`, `NO_COLOR` / `IsTerminal`) and public Rust library facade.
 
 ## Retrieval & Confidence Architecture
 - **Catalogue Search (`search_catalogue`):** Bounded FTS5 candidate generation (`<= 500`) followed by `HybridRetrievalBackend` reranking. Uses `model_id@model_revision` + `content_sha256` cache keys in `skill_embeddings`.

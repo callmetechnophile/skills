@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/callmetechnophile/skills/spec/schemas/search-result.schema.json",
+  "title": "EnterpriseSearchResult",
+  "type": "object",
+  "required": ["query", "candidates_evaluated", "mode_used", "fallback_used", "abstained", "confidence_band", "top_confidence", "results"],
+  "properties": {
+    "query": { "type": "string" },
+    "candidates_evaluated": { "type": "integer", "minimum": 0 },
+    "mode_used": { "type": "string" },
+    "fallback_used": { "type": "boolean" },
+    "fallback_reason": { "type": ["string", "null"] },
+    "abstained": { "type": "boolean" },
+    "confidence_band": { "type": "string", "enum": ["high", "medium", "low", "insufficient"] },
+    "top_confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+    "abstention_reason": { "type": ["string", "null"] },
+    "results": { "type": "array" }
+  }
+}

@@ -1,5 +1,5 @@
 [package]
-name = "skill-discovery"
+name = "skill-router-skill-discovery"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
@@ -11,6 +11,9 @@ description = "Multi-source skill discovery and SQLite FTS5 catalogue storage"
 keywords = ["ai-agents", "skills", "sqlite", "fts5", "search"]
 categories = ["database", "development-tools"]
 readme = "../../README.md"
+
+[lib]
+name = "skill_discovery"
 
 [dependencies]
 skill-registry = { workspace = true }

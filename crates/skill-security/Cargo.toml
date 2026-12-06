@@ -1,5 +1,5 @@
 [package]
-name = "skill-security"
+name = "skill-router-skill-security"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
@@ -11,6 +11,9 @@ description = "Static prompt-injection, exfiltration, and trust policy scanner f
 keywords = ["ai-agents", "security", "scanner", "trust-policy"]
 categories = ["development-tools", "text-processing"]
 readme = "../../README.md"
+
+[lib]
+name = "skill_security"
 
 [dependencies]
 skill-registry = { workspace = true }

@@ -1,5 +1,5 @@
 [package]
-name = "runtime-adapters"
+name = "skill-router-runtime-adapters"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
@@ -11,7 +11,9 @@ description = "Target AI agent runtime adapters and instruction payload formatti
 keywords = ["ai-agents", "runtime", "adapters", "cli"]
 categories = ["development-tools"]
 readme = "../../README.md"
-publish = false
+
+[lib]
+name = "runtime_adapters"
 
 [dependencies]
 serde = { workspace = true }

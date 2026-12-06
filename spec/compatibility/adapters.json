@@ -1,0 +1,12 @@
+{
+  "schema_version": "1.0.0",
+  "supported_agents": [
+    "antigravity",
+    "claude-code",
+    "codex",
+    "cursor",
+    "gemini-cli",
+    "copilot"
+  ],
+  "default_agent": "antigravity"
+}

@@ -1,5 +1,5 @@
 [package]
-name = "skill-lifecycle"
+name = "skill-router-skill-lifecycle"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
@@ -11,7 +11,9 @@ description = "Cross-process locked transactional skill installation and rollbac
 keywords = ["ai-agents", "skills", "lifecycle", "transactions"]
 categories = ["development-tools", "filesystem"]
 readme = "../../README.md"
-publish = false
+
+[lib]
+name = "skill_lifecycle"
 
 [dependencies]
 skill-registry = { workspace = true }

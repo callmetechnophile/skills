@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/callmetechnophile/skills/spec/schemas/installed-ledger.schema.json",
+  "title": "InstalledSkillsLedger",
+  "type": "object",
+  "required": ["schema_version", "installed"],
+  "properties": {
+    "schema_version": { "type": "string" },
+    "last_updated": { "type": "string" },
+    "installed": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["skillId", "name", "source", "commitSha", "installationPath", "contentHash", "trustStatus"],
+        "properties": {
+          "skillId": { "type": "string", "minLength": 1 },
+          "name": { "type": "string", "minLength": 1 },
+          "version": { "type": "string" },
+          "source": { "type": "string" },
+          "commitSha": { "type": "string", "minLength": 7 },
+          "license": { "type": "string" },
+          "installationPath": { "type": "string", "minLength": 1 },
+          "targetAgent": { "type": "string" },
+          "contentHash": { "type": "string", "pattern": "^[a-fA-F0-9]{64}$" },
+          "trustStatus": { "type": "string", "enum": ["APPROVED", "RESTRICTED"] }
+        }
+      }
+    }
+  }
+}

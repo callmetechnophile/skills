@@ -1,5 +1,5 @@
 [package]
-name = "agent-orchestrator"
+name = "skill-router-agent-orchestrator"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
@@ -11,7 +11,9 @@ description = "Dependency DAG topological wave scheduler for multi-agent executi
 keywords = ["ai-agents", "dag", "orchestration", "scheduling"]
 categories = ["algorithms", "development-tools"]
 readme = "../../README.md"
-publish = false
+
+[lib]
+name = "agent_orchestrator"
 
 [dependencies]
 issue-analyzer = { workspace = true }

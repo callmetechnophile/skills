@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/callmetechnophile/skills/spec/schemas/route-result.schema.json",
+  "title": "RouteResult",
+  "type": "object",
+  "required": ["mandatory_first_skill", "triage", "routing", "activation"],
+  "properties": {
+    "mandatory_first_skill": { "type": "string" },
+    "triage": { "type": "object" },
+    "routing": { "type": "object" },
+    "activation": { "type": "object" },
+    "execution_plan": { "type": ["object", "null"] }
+  }
+}

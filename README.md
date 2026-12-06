@@ -6,7 +6,7 @@
 
 ## 1. Project Identity
 
-- **Project Name:** Skill Router (`skill-router` CLI / `router-core` workspace)
+- **Project Name:** Skill Router (`skill-router` CLI & `skill_router` Rust library / `skill-router-core` workspace)
 - **Technical Description:** Native Rust workspace for decomposing developer tasks, indexing and searching large skill catalogues (`3,241+` skills), scanning third-party skill instructions for security risks, and managing cross-process-safe local skill installations.
 - **Problem Statement:** AI coding agents need reliable, low-latency, offline-capable discovery and safe installation of domain-specific skills without silent ledger corruption, unbounded embedding memory spikes, or unvetted remote code execution.
 - **Intended Users:** AI agent runtime integrators (`antigravity`, `claude-code`, `codex`, `cursor`, `gemini-cli`, `copilot`), CLI developers, and retrieval/reliability researchers.
@@ -51,8 +51,8 @@ Skill Router is a **strictly CLI-first product** (no GUI, Electron/Tauri shell, 
 | `agent-orchestrator` | Dependency DAG topological scheduling & mode selection (A/B/C) | `DependencyGraph` | None | Stage 7 (Schedule) |
 | `runtime-adapters` | Target runtime configuration formatting (`antigravity`, `codex`, etc.) | `RuntimeAdapter` | None | Stage 8 (Adapt) |
 | `execution-engine` | Multi-wave execution plan formatting & handoff | `ExecutionEngine` | `agent-orchestrator`, `runtime-adapters` | Stage 9 (Execute Plan) |
-| `router-core` | End-to-end orchestration, `search_catalogue()`, bounded chunk indexing | `SkillRouter`, `RouteOptions`, `EnterpriseSearchResult` | All 11 domain crates above | Facade / Orchestrator |
-| `router-cli` | Clap CLI binary (`skill-router`) | `Cli`, `Commands` | `router-core` + domain crates | CLI Entrypoint |
+| `skill-router-core` | End-to-end orchestration, `search_catalogue()`, bounded chunk indexing | `SkillRouter`, `RouteOptions`, `EnterpriseSearchResult` | All 11 domain crates above | Facade / Orchestrator |
+| `skill-router` | Clap CLI binary (`skill-router`) & public `skill_router` library | `SkillRouter`, `Cli`, `Commands` | `skill-router-core` + domain crates | Public Entrypoint |
 
 ### Data Flow
 
@@ -103,7 +103,7 @@ Skill Router is currently **installed from source** (no prebuilt binary releases
 export ORT_DYLIB_PATH=/path/to/libonnxruntime.so   # Windows PowerShell: $env:ORT_DYLIB_PATH="C:\path\to\onnxruntime.dll"
 
 # 2. Build with ONNX support
-cargo build --release -p router-cli --features onnx
+cargo build --release -p skill-router --features onnx
 
 # 3. Install & verify local model artifacts (never auto-downloaded)
 ./target/release/skill-router model-install \
@@ -124,23 +124,38 @@ cargo build --release -p router-cli --features onnx
 
 ## 6. Installation, Quick Start & Build from Source
 
-### Quick Start (Cargo Install)
+### Quick Start (Intended crates.io & Git Installation)
 ```bash
-cargo install --git https://github.com/callmetechnophile/skills.git --package router-cli
+# Intended installation method once published to crates.io (currently pending release approval):
+cargo install skill-router
+
+# Or install directly from source/Git on this branch:
+cargo install --git https://github.com/callmetechnophile/skills.git --package skill-router
 skill-router --version
 skill-router --help
 skill-router doctor
 skill-router sort "Optimize Postgres query latency" --json
 ```
-*(On Windows without Visual Studio C++ Build Tools `link.exe`, pass `+stable-x86_64-pc-windows-gnu` to `cargo`. `crates.io` publication is not yet active; see [INSTALLATION_AND_RELEASE_GUIDE.md](docs/release/v0.5/INSTALLATION_AND_RELEASE_GUIDE.md).)*
+*(On Windows without Visual Studio C++ Build Tools `link.exe`, pass `+stable-x86_64-pc-windows-gnu` to `cargo`. Minimum Supported Rust Version: `1.89`. `crates.io` publication is not yet active; see [CRATES_IO_ARCHITECTURE.md](docs/release/CRATES_IO_ARCHITECTURE.md) and [INSTALLATION_AND_RELEASE_GUIDE.md](docs/release/v0.5/INSTALLATION_AND_RELEASE_GUIDE.md).)*
+
+### Rust Library Usage (`skill_router`)
+```toml
+[dependencies]
+skill-router = "1.0.0-rc.1"
+```
+```rust
+use skill_router::SkillRouter;
+
+let router = SkillRouter::new(".", true); // offline mode
+```
 
 ### Upgrade & Uninstall
 ```bash
-# Upgrade CLI binary to latest main
-cargo install --git https://github.com/callmetechnophile/skills.git --package router-cli --force
+# Upgrade CLI binary
+cargo install skill-router --force
 
 # Uninstall CLI binary only (preserves .agents/skills/, .installed-skills.json, .skill-router/, and catalog/)
-cargo uninstall router-cli
+cargo uninstall skill-router
 ```
 
 ### Build from Source
@@ -156,20 +171,20 @@ cargo fmt --all -- --check
 cargo check --workspace --all-targets
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace
-cargo build --release -p router-cli
+cargo build --release -p skill-router
 
 # Optional ONNX build & checks
-cargo test -p skill-ranking --features onnx
-cargo check -p router-cli --features onnx
+cargo test -p skill-router-skill-ranking --features onnx
+cargo check -p skill-router --features onnx
 ```
 
 ---
 
 ## 7. CLI Usage and Examples
 
-For detailed installation, Windows toolchain, ONNX staging, upgrade/rollback, and crate publication instructions, see [INSTALLATION_AND_RELEASE_GUIDE.md](docs/release/v0.5/INSTALLATION_AND_RELEASE_GUIDE.md).
+For detailed installation, Windows toolchain, ONNX staging, upgrade/rollback, and crate publication instructions, see [CRATES_IO_ARCHITECTURE.md](docs/release/CRATES_IO_ARCHITECTURE.md) and [INSTALLATION_AND_RELEASE_GUIDE.md](docs/release/v0.5/INSTALLATION_AND_RELEASE_GUIDE.md).
 
-Inspect all options via `cargo run -p router-cli -- --help` (or `skill-router --help`).
+Inspect all options via `cargo run -p skill-router -- --help` (or `skill-router --help`).
 
 ### Global Options & Terminal Output
 - `--root <ROOT>`: Workspace root directory (default: `.`)
@@ -203,13 +218,13 @@ Inspect all options via `cargo run -p router-cli -- --help` (or `skill-router --
 ### Minimal End-to-End Example
 ```bash
 # 1. Triage a task
-cargo run -q -p router-cli -- sort "Optimize Postgres query latency" --json
+cargo run -q -p skill-router -- sort "Optimize Postgres query latency" --json
 
 # 2. Route end-to-end offline
-cargo run -q -p router-cli -- route "Optimize Postgres query latency" --no-network --json
+cargo run -q -p skill-router -- route "Optimize Postgres query latency" --no-network --json
 
 # 3. Search local skills
-cargo run -q -p router-cli -- find "postgres" --limit 5 --json
+cargo run -q -p skill-router -- find "postgres" --limit 5 --json
 ```
 
 ---
@@ -274,9 +289,9 @@ Measured on Windows 11 (`AMD Ryzen 7 250`, `23.31 GB RAM`, `rustc 1.100.0`, `onn
 
 CI (`.github/workflows/test.yml`) runs across `ubuntu-latest`, `macos-latest`, and `windows-latest`:
 - `cargo fmt --all -- --check`, `cargo check --workspace --all-targets`, `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`
-- `cargo test -p skill-ranking --features onnx` and `cargo check -p router-cli --features onnx`
+- `cargo test -p skill-router-skill-ranking --features onnx` and `cargo check -p skill-router --features onnx`
 - `node scripts/parity-harness.mjs` (`RUST-AC-16`)
-- `cargo bench -p router-core --bench router_benchmarks -- --enforce-thresholds` (`RUST-AC-17`)
+- `cargo bench -p skill-router-core --bench router_benchmarks -- --enforce-thresholds` (`RUST-AC-17`)
 - `npm run test:legacy-archive` on Node 20 and Node 22 (`tests/legacy-v0.2-reference/`)
 - `npm run verify:router` and `npm run test:router` (validates [router.md](router.md) skill index synchronization, metadata completeness, and drift detection)
 - `Linux Strict Network-Isolated Offline ONNX Test` (runs inside an isolated Linux network namespace)

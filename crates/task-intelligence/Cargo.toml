@@ -1,5 +1,5 @@
 [package]
-name = "task-intelligence"
+name = "skill-router-task-intelligence"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
@@ -11,7 +11,9 @@ description = "Task normalization and complexity scoring for Automatic Agent Ski
 keywords = ["ai-agents", "task-routing", "complexity", "triage"]
 categories = ["development-tools", "text-processing"]
 readme = "../../README.md"
-publish = false
+
+[lib]
+name = "task_intelligence"
 
 [dependencies]
 serde = { workspace = true }

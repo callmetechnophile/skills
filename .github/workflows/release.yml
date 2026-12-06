@@ -80,7 +80,7 @@ jobs:
           targets: ${{ matrix.target }}
 
       - name: Build skill-router (${{ matrix.target }})
-        run: cargo build --release -p router-cli --locked --target ${{ matrix.target }}
+        run: cargo build --release -p skill-router --locked --target ${{ matrix.target }}
 
       - name: Smoke Test Release Binary (Unix)
         if: matrix.archive == 'tar.gz'
