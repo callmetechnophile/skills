@@ -91,15 +91,21 @@ Optional neural retrieval (`--features onnx`) uses `ort` (`load-dynamic`, CPU ex
 
 ---
 
-## 5. Upgrade and Rollback Guidance
+## 5. Upgrade, Lifecycle, and Rollback Guidance
+
+Skill Router is a **strictly CLI-only architecture** (no GUI or web dashboard; `OPT-03` TUI remains deferred), exposing all 18 subcommands through `skill-router` (with `IsTerminal` + `NO_COLOR` TTY/plain-pipe styling and `--json` output).
 
 - **State Files:** Installed skills live under `.agents/skills/<skill>/`, tracked by `.installed-skills.json`. Mutations are serialized by `<ledger>.lock` (`fd-lock`, `10 s` default timeout, overridable via `SKILL_ROUTER_LOCK_TIMEOUT_MS`) and journaled in `.skill-router-tx.json` (`Prepared` / `Committed` / `RolledBack`).
-- **Pre/Post-Upgrade Verification:**
+- **Pre/Post-Upgrade Verification & Diagnostics:**
   ```bash
+  skill-router doctor
+  skill-router inspect <skill_id>
   skill-router verify-skills
   skill-router check-updates
   ```
-- **Crash Recovery & Rollback:** If an installation or upgrade is interrupted, the next `skill-router` lifecycle invocation automatically runs `recover()` to restore backups for uncommitted `Prepared` transactions or finish cleanup for `Committed` transactions without blessing unverified content (`path_exists_no_follow` / `remove_path_any` safely handle dangling symlinks and Windows directory symlinks).
+- **Safe Removal & Crash Recovery:**
+  - Remove an installed skill cleanly with `skill-router remove-skill --skill <id> --dry-run` (or `--yes` in non-interactive scripts; alias `uninstall-skill`).
+  - Run `skill-router recover` explicitly (or invoke any lifecycle command) to restore backups for uncommitted `Prepared` transactions or finish cleanup for `Committed` transactions without blessing unverified content (`path_exists_no_follow` / `remove_path_any` safely handle dangling symlinks and Windows directory symlinks).
 - **Platform Boundary:** Parent-directory `sync_all` runs on Unix (`#[cfg(unix)]`) and is a no-op on Windows. Full hardware power-loss atomicity across arbitrary directory renames and JSON ledger files is not claimed.
 
 ---

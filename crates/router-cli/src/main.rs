@@ -1,11 +1,15 @@
 use clap::{Parser, Subcommand};
 use router_core::{EnterpriseSearchOptions, RouteOptions, SkillRouter};
 use serde::Serialize;
-use skill_discovery::DirectoryResolver;
+use skill_discovery::{DirectoryResolver, SqliteCatalogueStore};
 use skill_lifecycle::{InstallOptions, InstalledTracker};
 use skill_ranking::{ModelManager, ModelManifest, DEFAULT_EMBEDDING_DIMS, DEFAULT_MODEL_ID};
-use skill_registry::{CatalogFilter, CatalogueStore, IndexBuilder};
-use std::path::PathBuf;
+use skill_registry::{
+    compute_directory_sha256, CatalogFilter, CatalogueStore, IndexBuilder, SkillMetadata,
+};
+use skill_security::SecurityAssessment;
+use std::io::{IsTerminal, Write};
+use std::path::{Path, PathBuf};
 use std::process;
 
 #[derive(Parser, Debug)]
@@ -179,6 +183,89 @@ enum Commands {
     /// Check upstream repositories for available updates (read-only; does not install)
     #[command(visible_alias = "update-skills", alias = "update:skills")]
     CheckUpdates {},
+    /// Inspect a skill across local registry, installed ledger, and SQLite catalogue
+    Inspect {
+        /// Skill ID or name to inspect
+        skill_id: String,
+        /// Optional path to SQLite catalogue database
+        #[arg(long)]
+        db: Option<PathBuf>,
+    },
+    /// Remove an installed skill from the ledger and workspace
+    #[command(alias = "uninstall-skill")]
+    RemoveSkill {
+        /// Skill ID or name to remove
+        #[arg(long)]
+        skill: String,
+        /// Confirm removal without interactive prompt
+        #[arg(long, short = 'y')]
+        yes: bool,
+        /// Preview removal plan without modifying files or ledger
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Recover any interrupted lifecycle transaction (.skill-router-tx.json)
+    Recover {},
+    /// Run non-destructive workspace, SQLite, lifecycle, and ONNX diagnostics
+    Doctor {},
+}
+
+struct TermStyle {
+    color: bool,
+}
+
+impl TermStyle {
+    fn detect(json_mode: bool) -> Self {
+        Self {
+            color: std::io::stdout().is_terminal()
+                && std::env::var_os("NO_COLOR").is_none()
+                && !json_mode,
+        }
+    }
+
+    fn wrap(&self, code: &str, text: &str) -> String {
+        if self.color {
+            format!("\x1b[{}m{}\x1b[0m", code, text)
+        } else {
+            text.to_string()
+        }
+    }
+
+    fn heading(&self, text: &str) -> String {
+        self.wrap("1;36", text)
+    }
+
+    fn ok(&self, text: &str) -> String {
+        self.wrap("1;32", text)
+    }
+
+    fn warn(&self, text: &str) -> String {
+        self.wrap("1;33", text)
+    }
+
+    fn err(&self, text: &str) -> String {
+        self.wrap("1;31", text)
+    }
+}
+
+fn resolve_skill_dir_on_disk(root_dir: &Path, candidate: &str) -> Option<PathBuf> {
+    let trimmed = candidate.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let p = Path::new(trimmed);
+    let joined = if p.is_absolute() {
+        p.to_path_buf()
+    } else {
+        root_dir.join(p)
+    };
+    if joined.is_dir() && joined.join("SKILL.md").is_file() {
+        Some(joined)
+    } else if joined.is_file() && joined.file_name().and_then(|n| n.to_str()) == Some("SKILL.md") {
+        joined.parent().map(|parent| parent.to_path_buf())
+    } else {
+        None
+    }
 }
 
 fn print_json<T: Serialize>(value: &T) -> Result<(), String> {
@@ -220,6 +307,7 @@ async fn main() {
     }
 
     let root_dir = cli.root.clone();
+    let style = TermStyle::detect(cli.json);
     let router = SkillRouter::new(&root_dir, cli.no_network);
 
     let result: Result<(), String> = match cli.command {
@@ -785,6 +873,435 @@ async fn main() {
                 Ok(())
             }
         })(),
+        Some(Commands::Inspect { skill_id, db }) => (|| -> Result<(), String> {
+            let local_match = router
+                .local_registry
+                .get_all_skills()
+                .into_iter()
+                .find(|s| s.id == skill_id || s.name == skill_id);
+
+            let tracker = InstalledTracker::new(&root_dir);
+            let installed_match = tracker
+                .list_skills()
+                .map_err(|e| e.to_string())?
+                .into_iter()
+                .find(|s| s.skill_id == skill_id || s.name == skill_id);
+
+            let db_path = db.unwrap_or_else(|| router.default_db_path());
+            let catalog_match = if db_path.is_file() {
+                let store = SqliteCatalogueStore::open(&db_path).map_err(|e| e.to_string())?;
+                store.get_by_id(&skill_id).map_err(|e| e.to_string())?
+            } else {
+                None
+            };
+
+            if local_match.is_none() && installed_match.is_none() && catalog_match.is_none() {
+                return Err(format!(
+                    "Skill '{}' not found in local registry, installed ledger, or SQLite catalogue.",
+                    skill_id
+                ));
+            }
+
+            let skill_dir = local_match
+                .as_ref()
+                .and_then(|s| {
+                    s.path
+                        .as_deref()
+                        .and_then(|p| resolve_skill_dir_on_disk(&root_dir, p))
+                        .or_else(|| {
+                            s.skill_directory
+                                .as_deref()
+                                .and_then(|p| resolve_skill_dir_on_disk(&root_dir, p))
+                        })
+                })
+                .or_else(|| {
+                    installed_match
+                        .as_ref()
+                        .and_then(|i| resolve_skill_dir_on_disk(&root_dir, &i.installation_path))
+                })
+                .or_else(|| {
+                    catalog_match.as_ref().and_then(|s| {
+                        s.path
+                            .as_deref()
+                            .and_then(|p| resolve_skill_dir_on_disk(&root_dir, p))
+                            .or_else(|| {
+                                s.skill_directory
+                                    .as_deref()
+                                    .and_then(|p| resolve_skill_dir_on_disk(&root_dir, p))
+                            })
+                    })
+                });
+
+            let mut directory_sha256: Option<String> = None;
+            let mut security_assessment: Option<SecurityAssessment> = None;
+
+            if let Some(ref dir) = skill_dir {
+                directory_sha256 = Some(compute_directory_sha256(dir).map_err(|e| e.to_string())?);
+                let skill_md = dir.join("SKILL.md");
+                if skill_md.is_file() {
+                    let content = std::fs::read_to_string(&skill_md).map_err(|e| e.to_string())?;
+                    let scan_meta = local_match
+                        .clone()
+                        .or_else(|| catalog_match.clone())
+                        .unwrap_or_else(|| {
+                            let inst = installed_match.as_ref().unwrap();
+                            SkillMetadata {
+                                id: inst.skill_id.clone(),
+                                name: inst.name.clone(),
+                                slug: inst.skill_id.clone(),
+                                description: String::new(),
+                                path: Some(inst.installation_path.clone()),
+                                repository: Some(inst.source.clone()),
+                                skill_directory: Some(inst.installation_path.clone()),
+                                tags: Vec::new(),
+                                license: inst.license.clone(),
+                                verified: false,
+                                supported_agents: Some(vec![inst.target_agent.clone()]),
+                                stars: 0,
+                                security_status: inst.trust_status.clone(),
+                                registry: "installed".to_string(),
+                                source: Some(inst.source.clone()),
+                            }
+                        });
+                    security_assessment = Some(router.scanner.scan(&content, &scan_meta));
+                }
+            }
+
+            #[derive(Serialize)]
+            struct InspectOut {
+                skill_id: String,
+                found_in_local: bool,
+                found_in_installed: bool,
+                found_in_catalogue: bool,
+                local: Option<SkillMetadata>,
+                installed: Option<skill_lifecycle::InstalledSkill>,
+                catalogue: Option<SkillMetadata>,
+                skill_dir: Option<String>,
+                directory_sha256: Option<String>,
+                security_assessment: Option<SecurityAssessment>,
+            }
+
+            let out = InspectOut {
+                skill_id: skill_id.clone(),
+                found_in_local: local_match.is_some(),
+                found_in_installed: installed_match.is_some(),
+                found_in_catalogue: catalog_match.is_some(),
+                local: local_match,
+                installed: installed_match,
+                catalogue: catalog_match,
+                skill_dir: skill_dir.as_ref().map(|p| p.display().to_string()),
+                directory_sha256,
+                security_assessment,
+            };
+
+            if cli.json {
+                print_json(&out)
+            } else {
+                println!(
+                    "{}",
+                    style.heading(&format!("=== Skill Inspection: {} ===", out.skill_id))
+                );
+                println!(
+                    "Sources: local={}, installed={}, catalogue={}",
+                    out.found_in_local, out.found_in_installed, out.found_in_catalogue
+                );
+                if let Some(ref dir) = out.skill_dir {
+                    println!("Disk Path: {}", dir);
+                }
+                if let Some(ref sha) = out.directory_sha256 {
+                    println!("Directory SHA-256: {}", sha);
+                }
+                if let Some(ref sec) = out.security_assessment {
+                    let status_str = if sec.is_blocked {
+                        style.err(sec.trust_status.as_str())
+                    } else if sec.is_approved {
+                        style.ok(sec.trust_status.as_str())
+                    } else {
+                        style.warn(sec.trust_status.as_str())
+                    };
+                    println!(
+                        "Trust Scan: {} (findings: {})",
+                        status_str,
+                        sec.findings.len()
+                    );
+                }
+                Ok(())
+            }
+        })(),
+        Some(Commands::RemoveSkill {
+            skill,
+            yes,
+            dry_run,
+        }) => (|| -> Result<(), String> {
+            let tracker = InstalledTracker::new(&root_dir);
+            let installed = tracker
+                .list_skills()
+                .map_err(|e| e.to_string())?
+                .into_iter()
+                .find(|s| s.skill_id == skill || s.name == skill)
+                .ok_or_else(|| {
+                    format!(
+                        "Installed skill '{}' not found in .installed-skills.json.",
+                        skill
+                    )
+                })?;
+
+            let target_path = root_dir.join(&installed.installation_path);
+
+            #[derive(Serialize)]
+            struct RemoveSkillOut {
+                status: String,
+                skill_id: String,
+                name: String,
+                installation_path: String,
+                removed_from_ledger: bool,
+                removed_from_disk: bool,
+            }
+
+            if dry_run {
+                let out = RemoveSkillOut {
+                    status: "DRY_RUN".to_string(),
+                    skill_id: installed.skill_id.clone(),
+                    name: installed.name.clone(),
+                    installation_path: installed.installation_path.clone(),
+                    removed_from_ledger: false,
+                    removed_from_disk: false,
+                };
+                if cli.json {
+                    return print_json(&out);
+                } else {
+                    println!("{}", style.heading("=== Skill Removal Plan (Dry Run) ==="));
+                    println!("Skill ID: {}", out.skill_id);
+                    println!("Installation Path: {}", out.installation_path);
+                    println!("Re-run with --yes (-y) to remove from ledger and disk.");
+                    return Ok(());
+                }
+            }
+
+            if !yes {
+                if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
+                    print!(
+                        "Remove installed skill '{}' ({})? [y/N]: ",
+                        installed.skill_id, installed.installation_path
+                    );
+                    std::io::stdout().flush().map_err(|e| e.to_string())?;
+                    let mut input = String::new();
+                    std::io::stdin()
+                        .read_line(&mut input)
+                        .map_err(|e| e.to_string())?;
+                    let ans = input.trim().to_ascii_lowercase();
+                    if ans != "y" && ans != "yes" {
+                        return Err("Removal cancelled by user.".to_string());
+                    }
+                } else {
+                    return Err(
+                        "Non-interactive mode: pass --yes (-y) to confirm removal or --dry-run to preview."
+                            .to_string(),
+                    );
+                }
+            }
+
+            let removed_entry = tracker
+                .remove_skill(&installed.skill_id)
+                .map_err(|e| e.to_string())?;
+            let removed_from_ledger = removed_entry.is_some();
+
+            let mut removed_from_disk = false;
+            if std::fs::symlink_metadata(&target_path).is_ok() {
+                let canon_root = std::fs::canonicalize(&root_dir).map_err(|e| e.to_string())?;
+                if target_path.is_dir() {
+                    let canon_target =
+                        std::fs::canonicalize(&target_path).map_err(|e| e.to_string())?;
+                    if canon_target.starts_with(&canon_root) && canon_target != canon_root {
+                        std::fs::remove_dir_all(&canon_target).map_err(|e| e.to_string())?;
+                        removed_from_disk = true;
+                    } else {
+                        return Err(format!(
+                            "Refusing to remove path outside workspace root: {}",
+                            canon_target.display()
+                        ));
+                    }
+                } else if let Some(parent) = target_path.parent() {
+                    let canon_parent = std::fs::canonicalize(parent).map_err(|e| e.to_string())?;
+                    if canon_parent.starts_with(&canon_root) {
+                        std::fs::remove_file(&target_path).map_err(|e| e.to_string())?;
+                        removed_from_disk = true;
+                    }
+                }
+            }
+
+            let out = RemoveSkillOut {
+                status: "REMOVED".to_string(),
+                skill_id: installed.skill_id,
+                name: installed.name,
+                installation_path: installed.installation_path,
+                removed_from_ledger,
+                removed_from_disk,
+            };
+            if cli.json {
+                print_json(&out)
+            } else {
+                println!(
+                    "{} '{}' (ledger: {}, disk: {})",
+                    style.ok("Removed"),
+                    out.skill_id,
+                    out.removed_from_ledger,
+                    out.removed_from_disk
+                );
+                Ok(())
+            }
+        })(),
+        Some(Commands::Recover {}) => (|| -> Result<(), String> {
+            let tracker = InstalledTracker::new(&root_dir);
+            let tx_path = tracker.tx_intent_path();
+            let pending_tx_before = std::fs::symlink_metadata(&tx_path).is_ok();
+            tracker.recover().map_err(|e| e.to_string())?;
+            let pending_tx_after = std::fs::symlink_metadata(&tx_path).is_ok();
+
+            #[derive(Serialize)]
+            struct RecoverOut {
+                pending_tx_before: bool,
+                pending_tx_after: bool,
+                recovered: bool,
+                tx_intent_path: String,
+            }
+
+            let out = RecoverOut {
+                pending_tx_before,
+                pending_tx_after,
+                recovered: pending_tx_before && !pending_tx_after,
+                tx_intent_path: tx_path.display().to_string(),
+            };
+            if cli.json {
+                print_json(&out)
+            } else {
+                println!(
+                    "{}",
+                    style.heading("=== Lifecycle Transaction Recovery ===")
+                );
+                println!("Journal Path: {}", out.tx_intent_path);
+                println!(
+                    "Pending TX Before: {}, After: {}, Recovered: {}",
+                    out.pending_tx_before, out.pending_tx_after, out.recovered
+                );
+                Ok(())
+            }
+        })(),
+        Some(Commands::Doctor {}) => {
+            let mandatory_skill_present = root_dir
+                .join("skills")
+                .join("core")
+                .join("sort-the-issue")
+                .join("SKILL.md")
+                .is_file();
+
+            let db_path = router.default_db_path();
+            let db_exists = db_path.is_file();
+            let (db_stats, db_error) = if db_exists {
+                match SqliteCatalogueStore::open(&db_path) {
+                    Ok(store) => match store.stats() {
+                        Ok(s) => (Some(s), None),
+                        Err(e) => (None, Some(e.to_string())),
+                    },
+                    Err(e) => (None, Some(e.to_string())),
+                }
+            } else {
+                (None, None)
+            };
+
+            let tracker = InstalledTracker::new(&root_dir);
+            let pending_tx_present = std::fs::symlink_metadata(tracker.tx_intent_path()).is_ok();
+            let (verification_report, lifecycle_error) = match tracker.verify_skills() {
+                Ok(r) => (Some(r), None),
+                Err(e) => (None, Some(e.to_string())),
+            };
+
+            let model_dir = ModelManager::default_model_dir(&root_dir);
+            let (model_verified, model_error) = match ModelManager::verify_model(&model_dir) {
+                Ok(_) => (true, None),
+                Err(e) => (false, Some(e.to_string())),
+            };
+            let ort_dylib_path = std::env::var("ORT_DYLIB_PATH").ok();
+
+            #[derive(Serialize)]
+            struct DoctorOut {
+                root_dir: String,
+                mandatory_skill_present: bool,
+                sqlite_db_path: String,
+                sqlite_db_exists: bool,
+                sqlite_stats: Option<skill_registry::CatalogStats>,
+                sqlite_error: Option<String>,
+                pending_tx_present: bool,
+                lifecycle_verification: Option<skill_lifecycle::VerificationReport>,
+                lifecycle_error: Option<String>,
+                onnx_feature_compiled: bool,
+                ort_dylib_path_set: bool,
+                ort_dylib_path: Option<String>,
+                model_dir: String,
+                model_verified: bool,
+                model_error: Option<String>,
+            }
+
+            let out = DoctorOut {
+                root_dir: root_dir.display().to_string(),
+                mandatory_skill_present,
+                sqlite_db_path: db_path.display().to_string(),
+                sqlite_db_exists: db_exists,
+                sqlite_stats: db_stats,
+                sqlite_error: db_error,
+                pending_tx_present,
+                lifecycle_verification: verification_report,
+                lifecycle_error,
+                onnx_feature_compiled: cfg!(feature = "onnx"),
+                ort_dylib_path_set: ort_dylib_path.is_some(),
+                ort_dylib_path,
+                model_dir: model_dir.display().to_string(),
+                model_verified,
+                model_error,
+            };
+
+            if cli.json {
+                print_json(&out)
+            } else {
+                println!("{}", style.heading("=== Skill Router Diagnostics ==="));
+                println!("Root Dir: {}", out.root_dir);
+                println!(
+                    "Mandatory Triage Skill: {}",
+                    if out.mandatory_skill_present {
+                        style.ok("OK")
+                    } else {
+                        style.err("MISSING")
+                    }
+                );
+                println!(
+                    "SQLite Catalogue ({}): {}",
+                    out.sqlite_db_path,
+                    if let Some(ref st) = out.sqlite_stats {
+                        style.ok(&format!(
+                            "OK ({} skills, {} FTS5, {} embedded)",
+                            st.total_skills, st.fts_indexed_skills, st.embedded_skills
+                        ))
+                    } else if let Some(ref e) = out.sqlite_error {
+                        style.err(&format!("ERROR: {}", e))
+                    } else {
+                        style.warn("NOT INITIALIZED")
+                    }
+                );
+                println!(
+                    "Lifecycle Pending TX: {}",
+                    if out.pending_tx_present {
+                        style.warn("PRESENT (run `skill-router recover`)")
+                    } else {
+                        style.ok("NONE")
+                    }
+                );
+                println!(
+                    "ONNX Feature: {}, ORT_DYLIB_PATH set: {}, Model Verified: {}",
+                    out.onnx_feature_compiled, out.ort_dylib_path_set, out.model_verified
+                );
+                Ok(())
+            }
+        }
         None => {
             if cli.task_words.is_empty() {
                 eprintln!(

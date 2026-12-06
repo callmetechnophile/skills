@@ -18,7 +18,7 @@
 
 ## 2. Engineering Overview
 
-Skill Router operates as a single compiled native binary (`skill-router`) backed by 13 modular Rust crates:
+Skill Router is a **strictly CLI-first product** (no GUI, Electron/Tauri shell, or web dashboard; `OPT-03` optional `ratatui` TUI remains deferred/unimplemented). It operates as a single compiled native binary (`skill-router`) backed by 13 modular Rust crates:
 
 - **Implemented:**
   - Task normalization, complexity scoring, and component-bounded work-package decomposition (`sort`, `route`).
@@ -149,18 +149,20 @@ For detailed installation, Windows toolchain, ONNX staging, upgrade/rollback, an
 
 Inspect all options via `cargo run -p router-cli -- --help` (or `skill-router --help`).
 
-### Global Options
+### Global Options & Terminal Output
 - `--root <ROOT>`: Workspace root directory (default: `.`)
-- `--json`: Emit machine-readable JSON
+- `--json`: Emit machine-readable JSON (disables ANSI colors)
 - `--workflow <WORKFLOW>`: `auto`, `single`, or `multi` (default: `auto`)
 - `--agent <AGENT>`: Target agent runtime (default: `antigravity`)
 - `--no-network`: Disable remote network requests
 - `-h, --help`, `-V, --version`
+- **TTY & Color Behavior (`IsTerminal` + `NO_COLOR`):** Interactive terminals receive clean ANSI-colored headings/status labels; piped/redirected output, `--json`, and runs with `NO_COLOR` set emit plain uncolored text.
 
-### Available Subcommands
+### Available Subcommands (18)
 - `sort`: Execute mandatory sort-the-issue triage
 - `route`: Route task through triage, ranking, security, and activation planning (also default when positional `TASK_WORDS` are passed)
 - `find`: Find and rank skills across local and remote registries
+- `inspect <SKILL_ID>`: Inspect a skill across local, installed, and SQLite (`--db`) catalogues, running `TrustScanner` and canonical directory SHA-256 verification if present on disk (exits non-zero if missing)
 - `sync-catalog`: Synchronize skills directory catalog
 - `index`: Index local and JSON skills into SQLite FTS5 catalogue (`--rebuild`)
 - `search`: Search SQLite FTS5 catalogue with bounded hybrid/neural reranking (`--ngram`, `--neural`)
@@ -169,9 +171,12 @@ Inspect all options via `cargo run -p router-cli -- --help` (or `skill-router --
 - `model-verify`: Verify local ONNX model manifest and SHA-256 checksum
 - `model-install`: Install local ONNX model and vocab after SHA-256 verification
 - `install-skill`: Install skill from upstream repository (**dry-run by default** unless `--execute` is passed)
+- `remove-skill --skill <ID> [--dry-run | --yes]` (alias `uninstall-skill`): Remove an installed skill from `.installed-skills.json` and its canonicalized subdirectory inside `--root` (prompts `[y/N]` on interactive TTYs; requires `--yes` or `--dry-run` in non-interactive mode)
 - `list-skills`: List installed skills from `.installed-skills.json`
 - `verify-skills`: Verify cryptographic integrity of installed skills
+- `recover`: Run `.skill-router-tx.json` lifecycle crash recovery explicitly and report before/after journal status
 - `check-updates` (alias `update-skills`): Read-only upstream update check
+- `doctor`: Run non-destructive workspace, catalogue, lifecycle, and ONNX runtime diagnostics
 
 ### Minimal End-to-End Example
 ```bash

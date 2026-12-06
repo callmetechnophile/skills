@@ -22,7 +22,6 @@ edition = "2021"
 authors = ["callmetechnophile"]
 license = "Apache-2.0"
 repository = "https://github.com/callmetechnophile/skills"
-homepage = "https://github.com/callmetechnophile/skills"
 documentation = "https://github.com/callmetechnophile/skills#readme"
 rust-version = "1.88"
 

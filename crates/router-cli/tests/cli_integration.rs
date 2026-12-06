@@ -445,3 +445,181 @@ fn test_cli_v04_sqlite_multiprocess_concurrency() {
 
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn test_cli_inspect_valid_and_missing_skill() {
+    let root = setup_temp_workspace("cli_inspect");
+
+    let ok_out = Command::new(bin())
+        .args([
+            "--root",
+            root.to_str().unwrap(),
+            "--json",
+            "inspect",
+            "sort-the-issue",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        ok_out.status.success(),
+        "inspect failed: {}",
+        String::from_utf8_lossy(&ok_out.stderr)
+    );
+    let val: serde_json::Value = serde_json::from_slice(&ok_out.stdout).unwrap();
+    assert_eq!(val["found_in_local"], true);
+    assert!(val["directory_sha256"]
+        .as_str()
+        .map(|s| !s.is_empty())
+        .unwrap_or(false));
+    assert!(val["security_assessment"].is_object());
+
+    let missing_out = Command::new(bin())
+        .args([
+            "--root",
+            root.to_str().unwrap(),
+            "--json",
+            "inspect",
+            "nonexistent-skill-xyz",
+        ])
+        .output()
+        .unwrap();
+    assert!(!missing_out.status.success());
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn test_cli_remove_skill_dry_run_noninteractive_and_yes() {
+    let root = setup_temp_workspace("cli_remove");
+    let skill_dir = root.join(".agents").join("skills").join("demo-skill");
+    std::fs::create_dir_all(&skill_dir).unwrap();
+    std::fs::write(
+        skill_dir.join("SKILL.md"),
+        "---\nname: demo-skill\ndescription: Demo skill\n---\n# Demo\n",
+    )
+    .unwrap();
+    let hash = skill_registry::compute_directory_sha256(&skill_dir).unwrap();
+
+    let tracker = skill_lifecycle::InstalledTracker::new(&root);
+    tracker
+        .record_installation(
+            skill_lifecycle::InstalledSkill {
+                skill_id: "demo-skill".to_string(),
+                name: "demo-skill".to_string(),
+                version: "1.0.0".to_string(),
+                source: "acme/demo-skill".to_string(),
+                commit_sha: "a".repeat(40),
+                license: "MIT".to_string(),
+                installation_path: ".agents/skills/demo-skill".to_string(),
+                target_agent: "antigravity".to_string(),
+                content_hash: hash,
+                trust_status: "APPROVED".to_string(),
+                installed_at: chrono::Utc::now(),
+                last_verification: chrono::Utc::now(),
+                last_tx_id: None,
+            },
+            false,
+        )
+        .unwrap();
+
+    // 1. --dry-run succeeds without removing
+    let dry_out = Command::new(bin())
+        .args([
+            "--root",
+            root.to_str().unwrap(),
+            "--json",
+            "remove-skill",
+            "--skill",
+            "demo-skill",
+            "--dry-run",
+        ])
+        .output()
+        .unwrap();
+    assert!(dry_out.status.success());
+    let dry_val: serde_json::Value = serde_json::from_slice(&dry_out.stdout).unwrap();
+    assert_eq!(dry_val["status"], "DRY_RUN");
+    assert!(skill_dir.exists());
+
+    // 2. Non-interactive without --yes fails
+    let no_yes_out = Command::new(bin())
+        .args([
+            "--root",
+            root.to_str().unwrap(),
+            "--json",
+            "remove-skill",
+            "--skill",
+            "demo-skill",
+        ])
+        .output()
+        .unwrap();
+    assert!(!no_yes_out.status.success());
+    assert!(skill_dir.exists());
+
+    // 3. --yes removes from ledger and disk
+    let yes_out = Command::new(bin())
+        .args([
+            "--root",
+            root.to_str().unwrap(),
+            "--json",
+            "remove-skill",
+            "--skill",
+            "demo-skill",
+            "--yes",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        yes_out.status.success(),
+        "remove-skill --yes failed: {}",
+        String::from_utf8_lossy(&yes_out.stderr)
+    );
+    let yes_val: serde_json::Value = serde_json::from_slice(&yes_out.stdout).unwrap();
+    assert_eq!(yes_val["status"], "REMOVED");
+    assert_eq!(yes_val["removed_from_ledger"], true);
+    assert_eq!(yes_val["removed_from_disk"], true);
+    assert!(!skill_dir.exists());
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn test_cli_recover_json() {
+    let root = setup_temp_workspace("cli_recover");
+
+    let out = Command::new(bin())
+        .args(["--root", root.to_str().unwrap(), "--json", "recover"])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "recover failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let val: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(val["pending_tx_before"], false);
+    assert_eq!(val["pending_tx_after"], false);
+    assert_eq!(val["recovered"], false);
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn test_cli_doctor_json() {
+    let root = setup_temp_workspace("cli_doctor");
+
+    let out = Command::new(bin())
+        .args(["--root", root.to_str().unwrap(), "--json", "doctor"])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "doctor failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let val: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(val["mandatory_skill_present"], true);
+    assert_eq!(val["sqlite_db_exists"], false);
+    assert_eq!(val["pending_tx_present"], false);
+
+    let _ = std::fs::remove_dir_all(&root);
+}
