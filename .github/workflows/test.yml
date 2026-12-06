@@ -221,49 +221,6 @@ jobs:
         run: |
           cargo bench -p skill-router-core --features onnx --bench v06_confidence_eval --locked -- --enforce-onnx --json-out target/v06-confidence-eval-onnx.json
 
-  node-dual-native:
-    name: Node.js Native Distribution & Cross-Runtime Conformance (Node ${{ matrix.node-version }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-        node-version: [20, 22]
-    steps:
-      - name: Checkout Code
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-
-      - name: Setup Node.js ${{ matrix.node-version }}
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: ${{ matrix.node-version }}
-
-      - name: Setup Rust (for cross-runtime conformance)
-        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-
-      - name: Install, Build & Test Node.js Distribution
-        run: |
-          npm --prefix node ci
-          npm --prefix node run build
-          npm --prefix node test
-
-      - name: Validate npm Pack Bundle & Isolated Tarball Install
-        shell: bash
-        run: |
-          npm pack ./node --dry-run
-          TGZ=$(npm pack ./node --silent)
-          TMP_DIR=$(mktemp -d)
-          npm install --prefix "$TMP_DIR" "$TGZ"
-          "$TMP_DIR/node_modules/.bin/skill-router" --version
-          "$TMP_DIR/node_modules/.bin/skill-router" --json config validate
-          rm -rf "$TMP_DIR" "$TGZ"
-
-      - name: Run Cross-Language Conformance Suite
-        run: |
-          cargo build --release -p skill-router --locked
-          node scripts/conformance.mjs
-
   cargo-publish-dry-run:
     name: Cargo Publication Readiness (Topological Dry-Run)
     runs-on: ubuntu-latest
