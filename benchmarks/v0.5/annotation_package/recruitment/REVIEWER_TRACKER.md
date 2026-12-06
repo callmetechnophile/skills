@@ -1,6 +1,6 @@
 # V0.5-AC-08 Reviewer Completion Tracker
 
-- **Package Version:** `1.1.0`
+- **Package Version:** `1.3.0`
 - **Source Dataset:** `benchmarks/v0.5/real_queries_v3.json` (`SHA-256: 57d0e7f964bd6676a7ae883ddf50cd6fdbe269681b5dbbdb32fe8e82269d9fe3`)
 - **Overall `V0.5-AC-08` Status:** **`NOT VERIFIED`**
 
@@ -18,5 +18,5 @@
 
 | Pseudonymous ID | Stage | Package Version | Assigned Template | Submission Timestamp (UTC) | Submission SHA-256 | Validation Passed |
 |---|---|---|---|---|---|---|
-| `reviewer_a` | Unassigned | `1.1.0` | `reviewer_a_template.csv` | — | — | — |
-| `reviewer_b` | Unassigned | `1.1.0` | `reviewer_b_template.csv` | — | — | — |
+| `reviewer_a` | Unassigned | `1.3.0` | `reviewer_a_template.csv` | — | — | — |
+| `reviewer_b` | Unassigned | `1.3.0` | `reviewer_b_template.csv` | — | — | — |

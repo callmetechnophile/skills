@@ -14,7 +14,7 @@ We are conducting an independent human relevance evaluation (**V0.5-AC-08**) for
 - Record your grades in a single CSV template using a **pseudonymous `reviewer_id`** (no private personal information is required in the dataset).
 
 ### Package & Time Estimate
-- **Package Version:** `v1.1.0` (`benchmarks/v0.5/annotation_package/reviewer/`)
+- **Package Version:** `v1.3.0` (`benchmarks/v0.5/annotation_package/reviewer/`)
 - **Files Provided:** `ANNOTATOR_INSTRUCTIONS.md` + your assigned CSV template (`reviewer_a_template.csv` or `reviewer_b_template.csv`) + `blinded_candidates.json`
 - **Estimated Effort:** ~45–60 minutes
 
@@ -23,7 +23,8 @@ To preserve blind-review validity, reviewers must:
 1. Have technical familiarity with software engineering, CLI/developer tooling, information retrieval, or technical documentation.
 2. **Not** be the author of the Skill Router retrieval implementation or provisional labels.
 3. **Not** have participated in tuning retrieval parameters or evaluation splits.
-4. Agree not to inspect `private/reconciliation_mapping.json` or `benchmarks/v0.5/real_queries_v3.json`, and not to discuss grades with other reviewers before submission.
+4. Agree not to inspect `private/reconciliation_mapping.json` or `benchmarks/v0.5/real_queries_v3.json`, not to share or redistribute the blinded package externally, and not to discuss grades with other reviewers before both submissions are finalized.
+5. Note on data retention: only your pseudonymous `reviewer_id`, 1-line technical background, conflict-of-interest confirmation, submission timestamp (UTC), and SHA-256 of your submitted CSV are retained in the public provenance log (no private PII).
 
 If you are willing to participate, please reply with your preferred **pseudonymous `reviewer_id`** and a brief 1-line summary of your relevant technical background + confirmation of no conflict of interest.
 
