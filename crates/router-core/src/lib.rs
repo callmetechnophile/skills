@@ -16,6 +16,11 @@ use skill_security::{TrustPolicy, TrustScanner};
 use std::path::{Path, PathBuf};
 use thiserror::Error;
 
+pub mod config;
+pub mod launcher;
+pub use config::{CliConfigOverrides, LaunchConfig, SkillRouterConfig};
+pub use launcher::{execute_external_bundle, LaunchRequest, LaunchResult};
+
 #[derive(Error, Debug)]
 pub enum RouterError {
     #[error("Provide a non-empty task.")]

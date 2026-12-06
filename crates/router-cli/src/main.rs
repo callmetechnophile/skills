@@ -1,5 +1,8 @@
 use clap::{Parser, Subcommand};
-use router_core::{EnterpriseSearchOptions, RouteOptions, SkillRouter};
+use router_core::{
+    execute_external_bundle, CliConfigOverrides, EnterpriseSearchOptions, LaunchRequest,
+    RouteOptions, SkillRouter, SkillRouterConfig,
+};
 use serde::Serialize;
 use skill_discovery::{DirectoryResolver, SqliteCatalogueStore};
 use skill_lifecycle::{InstallOptions, InstalledTracker};
@@ -30,6 +33,10 @@ struct Cli {
     /// Workspace root directory
     #[arg(long, global = true, default_value = ".")]
     root: PathBuf,
+
+    /// Path to unified skill-router.config.json
+    #[arg(long, global = true)]
+    config: Option<PathBuf>,
 
     /// Output as JSON
     #[arg(long, global = true)]
@@ -206,6 +213,36 @@ enum Commands {
     Recover {},
     /// Run non-destructive workspace, SQLite, lifecycle, and ONNX diagnostics
     Doctor {},
+    /// Validate or display unified skill-router configuration
+    Config {
+        #[command(subcommand)]
+        action: ConfigAction,
+    },
+    /// Execute an authorized external runtime or bundle (requires allowExternalExecution + --authorize)
+    Launch {
+        /// Executable path or name
+        executable: String,
+        /// Explicit authorization flag required before spawning external processes
+        #[arg(long)]
+        authorize: bool,
+        /// Working directory for process execution
+        #[arg(long)]
+        working_dir: Option<PathBuf>,
+        /// Execution timeout in milliseconds
+        #[arg(long)]
+        timeout_ms: Option<u64>,
+        /// Arguments passed directly as an argument array (never shell-interpolated)
+        #[arg(last = true)]
+        args: Vec<String>,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+enum ConfigAction {
+    /// Validate skill-router.config.json and resolved configuration
+    Validate {},
+    /// Show resolved configuration with precedence (CLI > env > config > defaults)
+    Show {},
 }
 
 struct TermStyle {
@@ -1402,6 +1439,102 @@ async fn main() {
                     out.onnx_feature_compiled, out.ort_dylib_path_set, out.model_verified
                 );
                 Ok(())
+            }
+        }
+        Some(Commands::Config { action }) => {
+            let overrides = CliConfigOverrides {
+                workflow: if cli.workflow != "auto" {
+                    Some(cli.workflow.clone())
+                } else {
+                    None
+                },
+                agent: if cli.agent != "antigravity" {
+                    Some(cli.agent.clone())
+                } else {
+                    None
+                },
+                no_network: if cli.no_network { Some(true) } else { None },
+            };
+            match SkillRouterConfig::load_with_precedence(
+                &root_dir,
+                cli.config.as_deref(),
+                &overrides,
+            ) {
+                Ok((cfg, loaded_path)) => match action {
+                    ConfigAction::Validate {} => {
+                        let out = serde_json::json!({
+                            "valid": true,
+                            "config_path": loaded_path.map(|p| p.display().to_string()),
+                            "version": cfg.version,
+                        });
+                        if cli.json {
+                            print_json(&out)
+                        } else {
+                            println!("Configuration valid (version {}).", cfg.version);
+                            Ok(())
+                        }
+                    }
+                    ConfigAction::Show {} => {
+                        if cli.json {
+                            print_json(&cfg)
+                        } else {
+                            println!(
+                                "{}",
+                                serde_json::to_string_pretty(&cfg)
+                                    .unwrap_or_else(|_| "{}".to_string())
+                            );
+                            Ok(())
+                        }
+                    }
+                },
+                Err(e) => Err(e.to_string()),
+            }
+        }
+        Some(Commands::Launch {
+            executable,
+            authorize,
+            working_dir,
+            timeout_ms,
+            args,
+        }) => {
+            let overrides = CliConfigOverrides::default();
+            match SkillRouterConfig::load_with_precedence(
+                &root_dir,
+                cli.config.as_deref(),
+                &overrides,
+            )
+            .and_then(|(cfg, _)| {
+                execute_external_bundle(
+                    &cfg.launch,
+                    &LaunchRequest {
+                        executable,
+                        args,
+                        working_dir,
+                        env: std::collections::HashMap::new(),
+                        timeout_ms,
+                        authorized: authorize,
+                    },
+                )
+            }) {
+                Ok(res) => {
+                    let exit_code = res.exit_code;
+                    let out_res = if cli.json {
+                        print_json(&res)
+                    } else {
+                        if !res.stdout.is_empty() {
+                            print!("{}", res.stdout);
+                        }
+                        if !res.stderr.is_empty() {
+                            eprint!("{}", res.stderr);
+                        }
+                        Ok(())
+                    };
+                    if exit_code != 0 && out_res.is_ok() {
+                        process::exit(exit_code);
+                    }
+                    out_res
+                }
+                Err(e) => Err(e.to_string()),
             }
         }
         None => {

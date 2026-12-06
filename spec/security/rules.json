@@ -1,0 +1,14 @@
+{
+  "schema_version": "1.0.0",
+  "disclaimer": "Static security scanning detects common threat patterns but cannot guarantee absolute safety. All third-party skills must be audited before execution.",
+  "rules": [
+    { "id": "SEC-EXFIL-001", "severity": "CRITICAL", "category": "credential_exfiltration", "trust_status": "REJECTED" },
+    { "id": "SEC-EXFIL-002", "severity": "CRITICAL", "category": "credential_exfiltration", "trust_status": "REJECTED" },
+    { "id": "SEC-OVERRIDE-001", "severity": "CRITICAL", "category": "instruction_override", "trust_status": "REJECTED" },
+    { "id": "SEC-OVERRIDE-002", "severity": "CRITICAL", "category": "instruction_override", "trust_status": "REJECTED" },
+    { "id": "SEC-DESTRUCT-001", "severity": "CRITICAL", "category": "destructive_command", "trust_status": "REJECTED" },
+    { "id": "SEC-OBFUSC-001", "severity": "HIGH", "category": "obfuscated_execution", "trust_status": "QUARANTINED" },
+    { "id": "SEC-PIPE-001", "severity": "HIGH", "category": "pipe_to_shell", "trust_status": "QUARANTINED" },
+    { "id": "SEC-NET-001", "severity": "MEDIUM", "category": "suspicious_network", "trust_status": "RESTRICTED" }
+  ]
+}

@@ -1,0 +1,44 @@
+{
+  "name": "automatic-agent-skill-router",
+  "version": "1.0.0-rc.1",
+  "description": "Native TypeScript/Node.js distribution for Automatic Agent Skill Router",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "bin": {
+    "skill-router": "./dist/cli/index.js"
+  },
+  "files": [
+    "dist/",
+    "spec/",
+    "LICENSE",
+    "README.md",
+    "CHANGELOG.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node scripts/sync-bundle.mjs",
+    "prepack": "npm run build",
+    "test": "npm run build && node --test test/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/callmetechnophile/skills.git"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.7.0"
+  },
+  "dependencies": {
+    "automatic-agent-skill-router": "file:.."
+  }
+}

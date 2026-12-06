@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "runtime": {
+    "preferred": "auto",
+    "fallback": "error"
+  },
+  "engine": {
+    "retrieval": "hybrid",
+    "neural": "optional",
+    "offline": true
+  },
+  "catalogue": {
+    "path": "./catalog",
+    "database": "./catalog/skills.db"
+  },
+  "skills": {
+    "directory": "./skills",
+    "installedDirectory": "./.agents/skills"
+  },
+  "security": {
+    "failClosed": true,
+    "requireTrustApproval": true,
+    "strictCompatibility": true
+  },
+  "execution": {
+    "workflow": "auto",
+    "agent": "antigravity",
+    "maxParallelTasks": 4
+  },
+  "launch": {
+    "allowExternalExecution": false,
+    "defaultTimeoutMs": 30000,
+    "allowedExecutables": []
+  }
+}

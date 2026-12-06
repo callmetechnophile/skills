@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/callmetechnophile/skills/spec/schemas/catalogue-index.schema.json",
+  "title": "CatalogueIndex",
+  "type": "object",
+  "required": ["skills"],
+  "properties": {
+    "schema_version": { "type": "string" },
+    "skills": {
+      "type": "array",
+      "items": { "$ref": "./skill-metadata.schema.json" }
+    }
+  }
+}

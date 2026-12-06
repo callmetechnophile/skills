@@ -14,3 +14,10 @@ target/
 *.onnx
 __pycache__/
 *.pyc
+*.tgz
+node/node_modules/
+node/dist/
+node/spec/
+node/LICENSE
+node/README.md
+node/CHANGELOG.md

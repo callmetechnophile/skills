@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/callmetechnophile/skills/spec/schemas/tx-journal.schema.json",
+  "title": "PendingTxJournal",
+  "type": "object",
+  "required": ["tx_id", "operation", "stage", "skill_id", "dest_rel_dir", "staging_rel_dir", "backup_rel_dir", "expected_hash", "had_existing_dir"],
+  "properties": {
+    "tx_id": { "type": "string", "minLength": 1 },
+    "operation": { "type": "string", "enum": ["Install", "Remove"] },
+    "stage": { "type": "string", "enum": ["Prepared", "Committed", "RolledBack"] },
+    "skill_id": { "type": "string", "minLength": 1 },
+    "dest_rel_dir": { "type": "string", "minLength": 1 },
+    "staging_rel_dir": { "type": "string", "minLength": 1 },
+    "backup_rel_dir": { "type": "string", "minLength": 1 },
+    "expected_hash": { "type": "string" },
+    "had_existing_dir": { "type": "boolean" }
+  }
+}

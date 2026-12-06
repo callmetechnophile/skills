@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/callmetechnophile/skills/spec/config/skill-router.config.schema.json",
+  "title": "Skill Router Unified Configuration",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version"],
+  "properties": {
+    "version": {
+      "type": "integer",
+      "const": 1
+    },
+    "runtime": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "preferred": { "type": "string", "enum": ["auto", "rust", "node"] },
+        "fallback": { "type": "string", "enum": ["error", "none"] }
+      }
+    },
+    "engine": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "retrieval": { "type": "string", "enum": ["hybrid", "bm25", "ngram"] },
+        "neural": { "type": "string", "enum": ["optional", "required", "disabled"] },
+        "offline": { "type": "boolean" }
+      }
+    },
+    "catalogue": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "path": { "type": "string", "minLength": 1 },
+        "database": { "type": "string", "minLength": 1 },
+        "registryUrl": { "type": "string", "minLength": 1 },
+        "githubApiBase": { "type": "string", "minLength": 1 },
+        "githubRawBase": { "type": "string", "minLength": 1 }
+      }
+    },
+    "skills": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "directory": { "type": "string", "minLength": 1 },
+        "installedDirectory": { "type": "string", "minLength": 1 },
+        "modelDirectory": { "type": "string", "minLength": 1 }
+      }
+    },
+    "security": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "failClosed": { "type": "boolean" },
+        "requireTrustApproval": { "type": "boolean" },
+        "strictCompatibility": { "type": "boolean" }
+      }
+    },
+    "execution": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "workflow": { "type": "string", "enum": ["auto", "single", "multi"] },
+        "agent": { "type": "string", "minLength": 1 },
+        "maxParallelTasks": { "type": "integer", "minimum": 1, "maximum": 64 }
+      }
+    },
+    "launch": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "allowExternalExecution": { "type": "boolean" },
+        "defaultTimeoutMs": { "type": "integer", "minimum": 100, "maximum": 600000 },
+        "allowedExecutables": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  }
+}
