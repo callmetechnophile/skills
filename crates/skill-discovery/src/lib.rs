@@ -207,8 +207,14 @@ impl DirectoryResolver {
             .http_client()
             .get(&url)
             .header("Accept", "application/vnd.github.v3+json");
-        let env_token = std::env::var("GITHUB_TOKEN").ok();
-        let effective_token = token.or(env_token.as_deref());
+        let env_token = std::env::var("GITHUB_TOKEN")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let effective_token = token
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .or(env_token.as_deref());
         if let Some(t) = effective_token {
             req = req.header("Authorization", format!("Bearer {}", t));
         }

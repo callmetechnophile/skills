@@ -2359,8 +2359,14 @@ impl InstalledTracker {
             .client()
             .get(&url)
             .header("Accept", "application/vnd.github.v3+json");
-        let env_token = std::env::var("GITHUB_TOKEN").ok();
-        let eff_token = token.or(env_token.as_deref());
+        let env_token = std::env::var("GITHUB_TOKEN")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let eff_token = token
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .or(env_token.as_deref());
         if let Some(t) = eff_token {
             req = req.header("Authorization", format!("Bearer {}", t));
         }
@@ -2456,8 +2462,14 @@ impl InstalledTracker {
             self.github_raw_base, owner, repo, commit_ref, file_path
         );
         let mut req = self.client().get(&raw_url);
-        let env_token = std::env::var("GITHUB_TOKEN").ok();
-        let eff_token = token.or(env_token.as_deref());
+        let env_token = std::env::var("GITHUB_TOKEN")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let eff_token = token
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .or(env_token.as_deref());
         if let Some(t) = eff_token {
             req = req.header("Authorization", format!("Bearer {}", t));
         }
