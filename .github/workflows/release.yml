@@ -75,6 +75,20 @@ jobs:
       - name: Build skill-router (${{ matrix.target }})
         run: cargo build --release -p router-cli --locked --target ${{ matrix.target }}
 
+      - name: Smoke Test Release Binary (Unix)
+        if: matrix.archive == 'tar.gz' && matrix.target != 'aarch64-apple-darwin'
+        shell: bash
+        run: |
+          "target/${{ matrix.target }}/release/${{ matrix.bin }}" --version
+          "target/${{ matrix.target }}/release/${{ matrix.bin }}" --help >/dev/null
+
+      - name: Smoke Test Release Binary (Windows)
+        if: matrix.archive == 'zip'
+        shell: pwsh
+        run: |
+          & "target/${{ matrix.target }}/release/${{ matrix.bin }}" --version
+          & "target/${{ matrix.target }}/release/${{ matrix.bin }}" --help | Out-Null
+
       - name: Package Archive (Unix)
         if: matrix.archive == 'tar.gz'
         shell: bash

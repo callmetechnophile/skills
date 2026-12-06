@@ -478,6 +478,9 @@ impl WordPieceTokenizer {
 
 pub trait EmbeddingProvider: Send + Sync {
     fn model_id(&self) -> &str;
+    fn model_revision(&self) -> &str {
+        "unknown"
+    }
     fn dimensions(&self) -> usize;
     fn embed_batch(&self, texts: &[&str]) -> Result<Vec<Vec<f32>>, EmbeddingError>;
     fn embed_one(&self, text: &str) -> Result<Vec<f32>, EmbeddingError> {
@@ -596,6 +599,10 @@ impl OnnxEmbeddingProvider {
 impl EmbeddingProvider for OnnxEmbeddingProvider {
     fn model_id(&self) -> &str {
         &self.manifest.model_id
+    }
+
+    fn model_revision(&self) -> &str {
+        &self.manifest.revision
     }
 
     fn dimensions(&self) -> usize {

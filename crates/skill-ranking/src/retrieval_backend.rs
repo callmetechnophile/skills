@@ -130,6 +130,20 @@ impl<'a> RetrievalBackend for HybridRetrievalBackend<'a> {
         limit: usize,
     ) -> Result<RetrievalResponse, RankingError> {
         let cfg = ConfidenceConfig::default();
+        if limit == 0 {
+            return Ok(RetrievalResponse {
+                ranked: vec![],
+                mode_used: "empty".to_string(),
+                fallback_used: false,
+                fallback_reason: None,
+                abstained: true,
+                confidence_band: ConfidenceBand::Insufficient,
+                top_confidence: 0.0,
+                abstention_reason: Some(
+                    "Result limit is 0; no recommendations requested".to_string(),
+                ),
+            });
+        }
         if candidates.is_empty() {
             return Ok(RetrievalResponse {
                 ranked: vec![],
@@ -156,6 +170,23 @@ impl<'a> RetrievalBackend for HybridRetrievalBackend<'a> {
                 abstention_reason: Some("Empty or whitespace-only query".to_string()),
             });
         }
+
+        // Deduplicate candidates by skill ID (preserving first occurrence) so duplicate entries
+        // cannot skew BM25 DF/N or emit duplicate ranked results.
+        let mut seen_ids = std::collections::HashSet::with_capacity(candidates.len());
+        let deduped_owned: Vec<SkillMetadata>;
+        let candidates: &[SkillMetadata] = if candidates.iter().all(|c| seen_ids.insert(&c.id)) {
+            candidates
+        } else {
+            seen_ids.clear();
+            let mut seen = std::collections::HashSet::with_capacity(candidates.len());
+            deduped_owned = candidates
+                .iter()
+                .filter(|c| seen.insert(c.id.clone()))
+                .cloned()
+                .collect();
+            &deduped_owned
+        };
 
         let lexical = LexicalMatcher::default();
         let query_tokens = lexical.tokenize(query);
@@ -188,9 +219,20 @@ impl<'a> RetrievalBackend for HybridRetrievalBackend<'a> {
             RetrievalMode::HybridLexicalAndNeural { neural_weight }
             | RetrievalMode::HybridRrf { neural_weight, .. }
             | RetrievalMode::HybridCalibrated { neural_weight } => {
-                let w = neural_weight.clamp(0.0, 1.0);
+                let w = if neural_weight.is_finite() {
+                    neural_weight.clamp(0.0, 1.0)
+                } else {
+                    0.5
+                };
                 let (is_rrf, k, is_cal) = match self.mode {
-                    RetrievalMode::HybridRrf { rrf_k, .. } => (true, rrf_k.max(1.0), false),
+                    RetrievalMode::HybridRrf { rrf_k, .. } => {
+                        let safe_k = if rrf_k.is_finite() {
+                            rrf_k.max(1.0)
+                        } else {
+                            60.0
+                        };
+                        (true, safe_k, false)
+                    }
                     RetrievalMode::HybridCalibrated { .. } => (false, 60.0, true),
                     _ => (false, 60.0, false),
                 };
@@ -1051,5 +1093,46 @@ mod tests {
         assert_eq!(res.ranked.len(), 1);
         assert_eq!(res.ranked[0].skill.id, "s1");
         assert!(res.ranked.iter().all(|r| r.confidence_score >= 0.42));
+    }
+
+    #[test]
+    fn test_v06_17_nan_params_limit_zero_empty_agents_and_dedup() {
+        let mut s1 = make_skill(
+            "dup",
+            "Postgres Tuning",
+            "Postgres query optimization",
+            true,
+        );
+        s1.supported_agents = Some(vec![]);
+        let mut cache = HashMap::new();
+        cache.insert("dup".to_string(), vec![0.85, 0.526, 0.0]);
+
+        let backend = HybridRetrievalBackend {
+            mode: RetrievalMode::HybridRrf {
+                neural_weight: f32::NAN,
+                rrf_k: f32::INFINITY,
+            },
+            neural_provider: Some(&MockNeuralProvider),
+        };
+        let res = backend
+            .search(
+                "postgres query optimization",
+                &[s1.clone(), s1.clone()],
+                &cache,
+                "antigravity",
+                5,
+            )
+            .unwrap();
+        assert!(!res.abstained);
+        assert_eq!(res.ranked.len(), 1);
+        assert!(res.ranked[0].relevance_score.is_finite());
+        assert_eq!(res.ranked[0].compatibility_result, "LIMITED");
+
+        let zero_limit = backend
+            .search("postgres", &[s1], &cache, "antigravity", 0)
+            .unwrap();
+        assert!(zero_limit.abstained);
+        assert!(zero_limit.ranked.is_empty());
+        assert!(zero_limit.abstention_reason.is_some());
     }
 }

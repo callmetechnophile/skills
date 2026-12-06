@@ -26,9 +26,10 @@ Skill Router is a **strictly CLI-first product** (no GUI, Electron/Tauri shell, 
   - Hybrid ranking with BM25 lexical scoring, character 3-gram similarity, optional local ONNX neural embeddings (`all-MiniLM-L6-v2`), RRF, and calibrated score fusion, with deterministic offline BM25 fallback.
   - Static trust scanning (`TrustScanner` / `TrustPolicy`) and canonical length-prefixed SHA-256 directory verification.
   - Cross-process `fd-lock` advisory locking, `.skill-router-tx.json` crash recovery, and dangling-symlink-safe rollback (`install-skill`, `verify-skills`, `list-skills`, `check-updates`).
+- **Implemented (Provisional V0.6 on PR #18):**
+  - Absolute retrieval confidence calibration (`ConfidenceBand`, IDF-weighted lexical coverage + raw cosine similarity) and rank-1 out-of-domain abstention ([Issue #8](https://github.com/callmetechnophile/skills/issues/8); provisional pending expanded independent negative-query evaluation).
 - **Planned / Deferred:**
   - `V0.5-AC-08`: Independent blinded human relevance annotation (`NOT VERIFIED`; annotation package `v1.3.0` also provides single-reviewer provisional evaluation via `score_annotations.py --mode single` -> `single-reviewer-provisional`, which keeps `V0.5-AC-08: NOT VERIFIED` and hard-blocks `human-audited-v3` promotion).
-  - `V0.6` ([Issue #8](https://github.com/callmetechnophile/skills/issues/8)): Absolute retrieval confidence calibration and out-of-domain query abstention.
   - `OPT-03`: Optional `ratatui` TUI (deferred).
 
 ---
@@ -72,10 +73,10 @@ flowchart LR
 ## 4. Retrieval Architecture
 
 - **SQLite FTS5 + BM25:** `SqliteCatalogueStore` (`rusqlite` `0.32` with `bundled` SQLite, WAL mode, `5000 ms` busy timeout) indexes skill names, descriptions, and tags for fast lexical retrieval (`LexicalMatcher`).
-- **Optional ONNX Runtime (`--features onnx`):** Uses `ort` (`2.0.0-rc.15`, `load-dynamic` CPU) with `WordPieceTokenizer` (`MAX_SEQ_LEN = 256`, `MAX_INPUT_BYTES = 16 KB`, `MAX_WORD_CHARS = 200`) and dynamic per-batch `seq_len` padding (`DEFAULT_INDEX_BATCH_SIZE = 16`).
+- **Optional ONNX Runtime (`--features onnx`):** Uses `ort` (`2.0.0-rc.10`, `load-dynamic` CPU) with `WordPieceTokenizer` (`MAX_SEQ_LEN = 256`, `MAX_INPUT_BYTES = 16 KB`, `MAX_WORD_CHARS = 200`) and dynamic per-batch `seq_len` padding (`DEFAULT_INDEX_BATCH_SIZE = 16`).
 - **Pinned Default Model:** `sentence-transformers/all-MiniLM-L6-v2` (revision `1110a243fdf4706b3f48f1d95db1a4f5529b4d41`, Apache-2.0, `model.onnx` SHA-256 `6fd5d72fe4589f189f8ebc006442dbb529bb7ce38f8082112682524616046452`). Models are **never auto-downloaded**; they must be explicitly installed and verified via `model-install` and `model-verify`.
 - **Hybrid Modes & Fallback:** Supports `LexicalOnly`, `HybridLexicalAndNgram`, `HybridLexicalAndNeural`, `HybridRrf`, and `HybridCalibrated`. If ONNX is not compiled, `ORT_DYLIB_PATH` is missing, or the model fails SHA-256 verification, `HybridRetrievalBackend` falls back deterministically to BM25 and records `fallback_used = true` with `fallback_reason`.
-- **Confidence Calibration Limitation (V0.6 Scope):** `HybridCalibrated` applies per-query min-max normalization over the candidate pool's semantic scores (`cal_sem = ((raw_sem - min_sem) / sem_span).clamp(0.0, 1.0)`) plus a `0.35` verified/compatible floor. These scores are **relative ranking scores, not calibrated probabilities**, and can assign `0.7525–0.9473` `top1_score` to out-of-domain negative queries. Absolute confidence calibration and abstention are tracked for V0.6 in [Issue #8](https://github.com/callmetechnophile/skills/issues/8).
+- **Absolute Confidence Calibration & Abstention (V0.6):** `HybridRetrievalBackend` computes absolute lexical (`idf_coverage` + saturated BM25) and raw cosine semantic confidence (`ConfidenceBand`: `High`, `Medium`, `Low`, `Insufficient`) without min-max stretching or provenance inflation, and enforces a rank-1 abstention gate (`top_confidence < 0.42` -> `abstained: true`, `results: []`). See [V0.6_CONFIDENCE_CALIBRATION.md](docs/release/v0.6/V0.6_CONFIDENCE_CALIBRATION.md).
 
 ---
 
@@ -290,7 +291,7 @@ Local annotation package validation (not run in `.github/workflows/test.yml`):
 - **V0.3:** 13-crate Rust core workspace, parity harness, and enforced benchmark thresholds.
 - **V0.4 (`c1ba5f82`):** SQLite FTS5 catalogue and optional local ONNX embeddings.
 - **V0.5 (Merged to `main` via PR #6 `e29d41b8` and PR #7 `7e6c8cd9`):** Lifecycle locking/recovery, dangling-symlink rollback fix, bounded `173.21 MB` cold ONNX indexing, and `96`-query evaluation. **`v0.5.0` is NOT tagged**; **`V0.5-AC-08` remains `NOT VERIFIED`**.
-- **V0.6 (Open — [Issue #8](https://github.com/callmetechnophile/skills/issues/8)):** Absolute retrieval confidence calibration and out-of-domain abstention.
+- **V0.6 (PR #18 — [Issue #8](https://github.com/callmetechnophile/skills/issues/8)):** Absolute retrieval confidence calibration, rank-1 out-of-domain abstention, and full-corpus offline ONNX evaluation (`100%` negative abstention, `0%` positive false abstention on `real_queries_v3.json`; provisional pending expanded negative-query set).
 
 ---
 

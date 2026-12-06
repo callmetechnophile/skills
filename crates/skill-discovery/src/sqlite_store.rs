@@ -403,9 +403,13 @@ impl SqliteCatalogueStore {
     fn row_to_skill(row: &rusqlite::Row<'_>) -> rusqlite::Result<SkillMetadata> {
         let id: String = row.get(0)?;
         let supported_agents_json: Option<String> = row.get(9)?;
-        let supported_agents = supported_agents_json
-            .as_deref()
-            .and_then(|j| serde_json::from_str::<Vec<String>>(j).ok());
+        let supported_agents = match supported_agents_json.as_deref() {
+            None => None,
+            Some(j) => match serde_json::from_str::<Vec<String>>(j) {
+                Ok(v) => Some(v),
+                Err(_) => Some(Vec::new()),
+            },
+        };
         let verified_i: i64 = row.get(8)?;
         let stars_i: i64 = row.get(10)?;
         Ok(SkillMetadata {
@@ -428,12 +432,26 @@ impl SqliteCatalogueStore {
     }
 
     fn sanitize_fts_query(query: &str) -> String {
-        let tokens: Vec<String> = query
-            .split(|c: char| !c.is_ascii_alphanumeric() && c != '_' && c != '-')
-            .filter(|t| t.len() > 1)
-            .map(|t| format!("\"{}\"*", t.replace('"', "")))
+        let raw_tokens: Vec<String> = query
+            .split(|c: char| !c.is_alphanumeric() && c != '_' && c != '-')
+            .filter(|t| !t.is_empty())
+            .map(|t| t.replace('"', ""))
+            .filter(|t| !t.is_empty())
             .collect();
-        tokens.join(" OR ")
+        let multi: Vec<String> = raw_tokens
+            .iter()
+            .filter(|t| t.chars().count() > 1)
+            .map(|t| format!("\"{}\"*", t))
+            .collect();
+        let selected = if !multi.is_empty() {
+            multi
+        } else {
+            raw_tokens
+                .into_iter()
+                .map(|t| format!("\"{}\"*", t))
+                .collect()
+        };
+        selected.join(" OR ")
     }
 
     pub fn import_json_index<P: AsRef<Path>>(
@@ -552,7 +570,10 @@ impl SqliteCatalogueStore {
                 .optional()
                 .map_err(map_rusqlite_err)?;
             if let Some((skill_id, model_id, dims_i, blob, sha)) = row {
-                let dims = dims_i.max(0) as usize;
+                if dims_i <= 0 {
+                    continue;
+                }
+                let dims = dims_i as usize;
                 if blob.len() == dims * 4 {
                     let vector: Vec<f32> = blob
                         .as_chunks::<4>()
@@ -560,13 +581,15 @@ impl SqliteCatalogueStore {
                         .iter()
                         .map(|&c| f32::from_le_bytes(c))
                         .collect();
-                    out.push(StoredEmbedding {
-                        skill_id,
-                        model_id,
-                        dims,
-                        vector,
-                        content_sha256: sha,
-                    });
+                    if vector.iter().all(|v| v.is_finite()) {
+                        out.push(StoredEmbedding {
+                            skill_id,
+                            model_id,
+                            dims,
+                            vector,
+                            content_sha256: sha,
+                        });
+                    }
                 }
             }
         }
@@ -643,6 +666,17 @@ impl CatalogueStore for SqliteCatalogueStore {
         let deleted = tx
             .execute("DELETE FROM skills WHERE id = ?1", params![id])
             .map_err(map_rusqlite_err)?;
+        if deleted > 0 {
+            let total: i64 = tx
+                .query_row("SELECT COUNT(*) FROM skills", [], |r| r.get(0))
+                .map_err(map_rusqlite_err)?;
+            let now = Utc::now().to_rfc3339();
+            tx.execute(
+                "UPDATE index_metadata SET doc_count = ?1, last_rebuilt_at = ?2 WHERE index_name = 'skills_fts'",
+                params![total, now],
+            )
+            .map_err(map_rusqlite_err)?;
+        }
         tx.commit().map_err(map_rusqlite_err)?;
         Ok(deleted > 0)
     }
@@ -655,6 +689,14 @@ impl CatalogueStore for SqliteCatalogueStore {
         let now = Utc::now().to_rfc3339();
         let mut repo_cache = std::collections::HashMap::new();
         Self::upsert_in_tx(&tx, skill, &now, &mut repo_cache)?;
+        let total: i64 = tx
+            .query_row("SELECT COUNT(*) FROM skills", [], |r| r.get(0))
+            .map_err(map_rusqlite_err)?;
+        tx.execute(
+            "UPDATE index_metadata SET doc_count = ?1, last_rebuilt_at = ?2 WHERE index_name = 'skills_fts'",
+            params![total, now],
+        )
+        .map_err(map_rusqlite_err)?;
         tx.commit().map_err(map_rusqlite_err)?;
         Ok(())
     }
@@ -978,6 +1020,17 @@ impl IndexBuilder for SqliteCatalogueStore {
             tx.execute("DELETE FROM skills_fts WHERE id = ?1", params![id])
                 .map_err(map_rusqlite_err)?;
         }
+        if count > 0 {
+            let total: i64 = tx
+                .query_row("SELECT COUNT(*) FROM skills", [], |r| r.get(0))
+                .map_err(map_rusqlite_err)?;
+            let now = Utc::now().to_rfc3339();
+            tx.execute(
+                "UPDATE index_metadata SET doc_count = ?1, last_rebuilt_at = ?2 WHERE index_name = 'skills_fts'",
+                params![total, now],
+            )
+            .map_err(map_rusqlite_err)?;
+        }
         tx.commit().map_err(map_rusqlite_err)?;
         Ok(count)
     }
@@ -1212,5 +1265,66 @@ mod tests {
             .unwrap();
         assert!(sqli.len() <= 1);
         assert_eq!(store.stats().unwrap().total_skills, 1);
+    }
+
+    #[test]
+    fn test_sqlite_embedding_cache_corruption_doc_count_unicode_and_agents() {
+        let mut store = SqliteCatalogueStore::open_in_memory().unwrap();
+        let s1 = sample_skill("s1", "C Language", 10, &["c"]);
+        let s2 = sample_skill("s2", "Café Parser", 20, &["unicode"]);
+        store.upsert(&s1).unwrap();
+        store.upsert(&s2).unwrap();
+        assert_eq!(store.stats().unwrap().fts_indexed_skills, 2);
+
+        // Single-char and Unicode FTS queries work
+        let c_hits = store.search("C", &CatalogFilter::default(), 10).unwrap();
+        assert!(c_hits.iter().any(|s| s.id == "s1"));
+        let u_hits = store.search("café", &CatalogFilter::default(), 10).unwrap();
+        assert_eq!(u_hits.len(), 1);
+        assert_eq!(u_hits[0].id, "s2");
+
+        // Delete updates doc_count
+        assert!(store.delete("s2").unwrap());
+        assert_eq!(store.stats().unwrap().fts_indexed_skills, 1);
+
+        // Embedding upsert & corrupt row filtering
+        store
+            .upsert_embeddings_batch(&[StoredEmbedding {
+                skill_id: "s1".to_string(),
+                model_id: "minilm@rev1".to_string(),
+                dims: 2,
+                vector: vec![0.6, 0.8],
+                content_sha256: "abc".to_string(),
+            }])
+            .unwrap();
+        let got = store
+            .get_embeddings_for_ids(&["s1".to_string()], "minilm@rev1")
+            .unwrap();
+        assert_eq!(got.len(), 1);
+
+        // Corrupt vector_blob with NaN -> skipped on read
+        {
+            let conn = store.lock_conn().unwrap();
+            let mut nan_blob = Vec::new();
+            nan_blob.extend_from_slice(&f32::NAN.to_le_bytes());
+            nan_blob.extend_from_slice(&1.0f32.to_le_bytes());
+            conn.execute(
+                "UPDATE skill_embeddings SET vector_blob = ?1 WHERE skill_id = 's1'",
+                params![nan_blob],
+            )
+            .unwrap();
+            // Malformed supported_agents_json -> fails closed to Some(vec![]) instead of None
+            conn.execute(
+                "UPDATE skills SET supported_agents_json = '{bad-json' WHERE id = 's1'",
+                [],
+            )
+            .unwrap();
+        }
+        let got_corrupt = store
+            .get_embeddings_for_ids(&["s1".to_string()], "minilm@rev1")
+            .unwrap();
+        assert!(got_corrupt.is_empty(), "NaN cache entry must be rejected");
+        let fetched_s1 = store.get_by_id("s1").unwrap().unwrap();
+        assert_eq!(fetched_s1.supported_agents, Some(Vec::new()));
     }
 }

@@ -273,6 +273,28 @@ const BLOCKED_BINARY_EXTENSIONS: &[&str] = &[
     "jar", "pyc", "pyo", "o", "a", "lib", "obj", "iso", "dmg", "pkg", "deb", "rpm",
 ];
 
+const WINDOWS_RESERVED_NAMES: &[&str] = &[
+    "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
+    "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+];
+
+fn is_windows_invalid_segment(segment: &str) -> bool {
+    if segment
+        .chars()
+        .any(|c| matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*'))
+    {
+        return true;
+    }
+    let trimmed = segment.trim_end_matches([' ', '.']);
+    if trimmed.is_empty() {
+        return true;
+    }
+    let stem = trimmed.split('.').next().unwrap_or(trimmed);
+    WINDOWS_RESERVED_NAMES
+        .iter()
+        .any(|reserved| stem.eq_ignore_ascii_case(reserved))
+}
+
 /// Validates relative directory paths (segments/traversal/control/drive checks)
 /// without applying the upstream file-extension ban.
 pub fn validate_relative_dir_path(rel: &str) -> Result<String, LifecycleError> {
@@ -319,6 +341,12 @@ pub fn validate_relative_dir_path(rel: &str) -> Result<String, LifecycleError> {
             return Err(LifecycleError::InvalidPath(format!(
                 "Path traversal ('..') not permitted in path '{}'.",
                 rel
+            )));
+        }
+        if is_windows_invalid_segment(segment) {
+            return Err(LifecycleError::InvalidPath(format!(
+                "Windows-reserved or invalid filename segment '{}' in path '{}'.",
+                segment, rel
             )));
         }
         clean_parts.push(segment);
@@ -631,6 +659,9 @@ impl InstalledTracker {
             let canon_root = std::fs::canonicalize(&self.root_dir)?;
             self.validate_ancestor_containment(&canon_root, &dest_rel)?;
             self.validate_ancestor_containment(&canon_root, &backup_rel)?;
+            let canon_root = std::fs::canonicalize(&self.root_dir)?;
+            self.validate_ancestor_containment(&canon_root, &dest_rel)?;
+
             let ledger = self.load_ledger_unlocked()?;
             let still_in_ledger = ledger.installed.iter().any(|s| s.skill_id == tx.skill_id);
             if still_in_ledger {
@@ -658,6 +689,9 @@ impl InstalledTracker {
                 return Ok(());
             }
         }
+
+        let canon_root = std::fs::canonicalize(&self.root_dir)?;
+        self.validate_ancestor_containment(&canon_root, &dest_rel)?;
 
         let ledger = self.load_ledger_unlocked()?;
         let committed_in_ledger = ledger.installed.iter().any(|s| {
@@ -761,7 +795,10 @@ impl InstalledTracker {
     fn client(&self) -> &reqwest::Client {
         self.http_client.get_or_init(|| {
             reqwest::Client::builder()
-                .user_agent("automatic-skill-router/0.3.2")
+                .user_agent(concat!(
+                    "automatic-skill-router/",
+                    env!("CARGO_PKG_VERSION")
+                ))
                 .timeout(std::time::Duration::from_secs(self.timeout_secs))
                 .build()
                 .unwrap_or_default()
@@ -856,9 +893,12 @@ impl InstalledTracker {
     ) -> Result<Vec<InstalledSkill>, LifecycleError> {
         self.with_exclusive_lock(|| {
             self.recover_pending_transactions_unlocked()?;
-            if skill.trust_status == "REJECTED" || skill.trust_status == "QUARANTINED" {
+            if !matches!(
+                skill.trust_status.to_uppercase().as_str(),
+                "APPROVED" | "RESTRICTED"
+            ) {
                 return Err(LifecycleError::SecurityRejected(format!(
-                    "Cannot record skill '{}' with blocked trust status '{}'.",
+                    "Cannot record skill '{}' with unverified or blocked trust status '{}'.",
                     skill.name, skill.trust_status
                 )));
             }
@@ -1121,7 +1161,13 @@ impl InstalledTracker {
         for part in parts.iter().take(parts.len().saturating_sub(1)) {
             cursor.push(part);
             if Self::path_exists_no_follow(&cursor)? {
-                let canon_anc = std::fs::canonicalize(&cursor)?;
+                let canon_anc = std::fs::canonicalize(&cursor).map_err(|e| {
+                    LifecycleError::InvalidPath(format!(
+                        "Ancestor '{}' is a dangling symlink or unreadable ({}).",
+                        cursor.display(),
+                        e
+                    ))
+                })?;
                 if !canon_anc.starts_with(canon_root) {
                     return Err(LifecycleError::InvalidPath(format!(
                         "Refusing to traverse ancestor '{}' outside workspace root '{}'.",
@@ -1386,6 +1432,7 @@ impl InstalledTracker {
                     .to_string(),
             ));
         }
+        let _ = validate_relative_dir_path(&options.skill)?;
 
         let parts: Vec<&str> = options.repo.split('/').collect();
         if parts.len() != 2 || parts[0].trim().is_empty() || parts[1].trim().is_empty() {
@@ -1667,7 +1714,9 @@ impl InstalledTracker {
         let mut all_findings: Vec<SecurityFinding> = Vec::new();
 
         for (rel_path, content) in &downloaded_files {
-            let assessment = self.scanner.scan(content, &dummy_meta);
+            let assessment = self
+                .scanner
+                .scan_with_commit(content, &dummy_meta, Some(&commit_sha));
             for mut f in assessment.findings {
                 f.description = format!("[{}] {}", rel_path, f.description);
                 all_findings.push(f);
@@ -1715,10 +1764,12 @@ impl InstalledTracker {
 
         // Stage 6: Recover any pending crashed transaction, then check existing installation
         self.recover()?;
+        let dest_rel_dir = format!(".agents/skills/{}", skill_name);
+        let canon_root = std::fs::canonicalize(&self.root_dir)?;
+        self.validate_ancestor_containment(&canon_root, &dest_rel_dir)?;
         let skills_base_dir = self.root_dir.join(".agents").join("skills");
         std::fs::create_dir_all(&skills_base_dir)?;
 
-        let dest_rel_dir = format!(".agents/skills/{}", skill_name);
         let dest_abs_dir = self.root_dir.join(&dest_rel_dir);
 
         let existing_ledger = self.load_ledger()?;
@@ -1848,6 +1899,8 @@ impl InstalledTracker {
                 }
             }
 
+            let canon_root_locked = std::fs::canonicalize(&self.root_dir)?;
+            self.validate_ancestor_containment(&canon_root_locked, &dest_rel_dir)?;
             let had_existing_dir = Self::path_exists_no_follow(&dest_abs_dir)?;
             let pending_tx = PendingTx {
                 tx_id: tx_id.to_string(),

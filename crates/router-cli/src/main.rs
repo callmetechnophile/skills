@@ -587,11 +587,15 @@ async fn main() {
                         }
                     } else {
                         let ledger_path = root_dir.join(".installed-skills.json");
+                        let github_api_base = std::env::var("SKILL_ROUTER_GITHUB_API_BASE")
+                            .unwrap_or_else(|_| "https://api.github.com".to_string());
+                        let github_raw_base = std::env::var("SKILL_ROUTER_GITHUB_RAW_BASE")
+                            .unwrap_or_else(|_| "https://raw.githubusercontent.com".to_string());
                         let tracker = InstalledTracker::with_config(
                             &root_dir,
                             &ledger_path,
-                            "https://api.github.com",
-                            "https://raw.githubusercontent.com",
+                            &github_api_base,
+                            &github_raw_base,
                             15,
                             cli.no_network,
                         );
@@ -683,11 +687,15 @@ async fn main() {
         }
         Some(Commands::CheckUpdates {}) => {
             let ledger_path = root_dir.join(".installed-skills.json");
+            let github_api_base = std::env::var("SKILL_ROUTER_GITHUB_API_BASE")
+                .unwrap_or_else(|_| "https://api.github.com".to_string());
+            let github_raw_base = std::env::var("SKILL_ROUTER_GITHUB_RAW_BASE")
+                .unwrap_or_else(|_| "https://raw.githubusercontent.com".to_string());
             let tracker = InstalledTracker::with_config(
                 &root_dir,
                 &ledger_path,
-                "https://api.github.com",
-                "https://raw.githubusercontent.com",
+                &github_api_base,
+                &github_raw_base,
                 15,
                 cli.no_network,
             );

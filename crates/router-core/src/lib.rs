@@ -95,16 +95,68 @@ pub struct SkillRouter {
 impl SkillRouter {
     pub fn new<P: AsRef<Path>>(root_dir: P, no_network: bool) -> Self {
         let root = root_dir.as_ref().to_path_buf();
+        let api_base = std::env::var("SKILL_ROUTER_GITHUB_API_BASE")
+            .unwrap_or_else(|_| "https://api.github.com".to_string());
         Self {
             root_dir: root.clone(),
             sorter: IssueSorter::new(),
             local_registry: LocalRegistry::new(&root),
             installed_registry: InstalledRegistry::new(&root),
             remote_registry: SkillsDirectoryRegistry::new(&root, no_network),
-            directory_resolver: DirectoryResolver::new(),
+            directory_resolver: DirectoryResolver::with_config(api_base, 15, no_network),
             scanner: TrustScanner::new(),
             policy: TrustPolicy::new(),
             tracker: InstalledTracker::new(&root),
+        }
+    }
+
+    fn scan_supporting_files_into(
+        &self,
+        skill_dir: &Path,
+        skill: &skill_registry::SkillMetadata,
+        assessment: &mut skill_security::SecurityAssessment,
+    ) {
+        let mut stack = vec![skill_dir.to_path_buf()];
+        while let Some(dir) = stack.pop() {
+            let Ok(entries) = std::fs::read_dir(&dir) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                let Ok(meta) = std::fs::symlink_metadata(&path) else {
+                    continue;
+                };
+                if meta.file_type().is_symlink() {
+                    continue;
+                }
+                if meta.is_dir() {
+                    stack.push(path);
+                } else if meta.is_file()
+                    && path.file_name().and_then(|n| n.to_str()) != Some("SKILL.md")
+                    && meta.len() <= 512 * 1024
+                {
+                    if let Ok(content) = std::fs::read_to_string(&path) {
+                        let sub = self.scanner.scan(&content, skill);
+                        if !sub.findings.is_empty() {
+                            assessment.findings.extend(sub.findings);
+                            let rank = |s: skill_security::TrustStatus| match s {
+                                skill_security::TrustStatus::Approved => 0,
+                                skill_security::TrustStatus::Restricted => 1,
+                                skill_security::TrustStatus::Unscanned
+                                | skill_security::TrustStatus::Scanning => 2,
+                                skill_security::TrustStatus::Quarantined => 3,
+                                skill_security::TrustStatus::Rejected => 4,
+                            };
+                            if rank(sub.trust_status) > rank(assessment.trust_status) {
+                                assessment.trust_status = sub.trust_status;
+                                assessment.is_approved = false;
+                                assessment.is_blocked = sub.is_blocked;
+                                assessment.requires_human_approval = sub.requires_human_approval;
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -168,13 +220,21 @@ impl SkillRouter {
                 &triage.outcome
             };
 
+            let mut seen_ids = std::collections::HashSet::new();
             let mut candidates = Vec::new();
-            candidates.extend(local_skills.clone());
-            candidates.extend(installed_skills.clone());
+            for s in local_skills.iter().chain(installed_skills.iter()) {
+                if seen_ids.insert(s.id.clone()) {
+                    candidates.push(s.clone());
+                }
+            }
 
             if !options.local_only {
                 let remotes = self.remote_registry.search(query, 10).await?;
-                candidates.extend(remotes);
+                for s in remotes {
+                    if seen_ids.insert(s.id.clone()) {
+                        candidates.push(s);
+                    }
+                }
             }
 
             let ranking = ranker.rank(
@@ -200,7 +260,52 @@ impl SkillRouter {
 
                     match content_ref {
                         Ok(cr) => {
-                            let assessment = self.scanner.scan(&cr.raw_content, &skill);
+                            let mut assessment = self.scanner.scan(&cr.raw_content, &skill);
+                            if is_local {
+                                if let Some(skill_dir) =
+                                    skill.path.as_deref().and_then(|p| Path::new(p).parent())
+                                {
+                                    self.scan_supporting_files_into(
+                                        skill_dir,
+                                        &skill,
+                                        &mut assessment,
+                                    );
+                                }
+                            } else if is_installed {
+                                let ledger_status = match skill
+                                    .security_status
+                                    .to_uppercase()
+                                    .as_str()
+                                {
+                                    "REJECTED" => Some(skill_security::TrustStatus::Rejected),
+                                    "QUARANTINED" => Some(skill_security::TrustStatus::Quarantined),
+                                    "RESTRICTED" => Some(skill_security::TrustStatus::Restricted),
+                                    "UNSCANNED" => Some(skill_security::TrustStatus::Unscanned),
+                                    "SCANNING" => Some(skill_security::TrustStatus::Scanning),
+                                    _ => None,
+                                };
+                                if let Some(st) = ledger_status {
+                                    let rank = |s: skill_security::TrustStatus| match s {
+                                        skill_security::TrustStatus::Approved => 0,
+                                        skill_security::TrustStatus::Restricted => 1,
+                                        skill_security::TrustStatus::Unscanned
+                                        | skill_security::TrustStatus::Scanning => 2,
+                                        skill_security::TrustStatus::Quarantined => 3,
+                                        skill_security::TrustStatus::Rejected => 4,
+                                    };
+                                    if rank(st) > rank(assessment.trust_status) {
+                                        assessment.trust_status = st;
+                                        assessment.is_approved = false;
+                                        assessment.is_blocked = matches!(
+                                            st,
+                                            skill_security::TrustStatus::Rejected
+                                                | skill_security::TrustStatus::Quarantined
+                                        );
+                                        assessment.requires_human_approval =
+                                            st == skill_security::TrustStatus::Restricted;
+                                    }
+                                }
+                            }
                             let source_type = if is_local {
                                 "local-repository"
                             } else {
@@ -247,6 +352,25 @@ impl SkillRouter {
                             });
                         }
                     }
+                } else if options.no_network || self.remote_registry.no_network {
+                    failures.push(SkillActivationRecord {
+                        work_package_id: wp.id.clone(),
+                        skill_name: skill.name.clone(),
+                        status: "REQUIRES_INSTALLATION".to_string(),
+                        source_type: "remote-registry".to_string(),
+                        source_location: skill.repository.clone().unwrap_or_default(),
+                        exact_directory: skill.skill_directory.clone(),
+                        install_command: None,
+                        trust_status: "UNSCANNED".to_string(),
+                        content_hash: None,
+                        verified: false,
+                        instruction_payload: None,
+                        reason: Some("OFFLINE_MODE".to_string()),
+                        message: Some(
+                            "Remote directory resolution skipped in --no-network mode.".to_string(),
+                        ),
+                        note: None,
+                    });
                 } else {
                     let resolution = self
                         .directory_resolver
@@ -427,17 +551,23 @@ impl SkillRouter {
                                     (c.id.clone(), (txt, sha))
                                 })
                                 .collect();
+                        let cache_model_key =
+                            format!("{}@{}", prov.model_id(), prov.model_revision());
                         let ids: Vec<String> = candidates.iter().map(|c| c.id.clone()).collect();
-                        match store.get_embeddings_for_ids(&ids, prov.model_id()) {
+                        match store.get_embeddings_for_ids(&ids, &cache_model_key) {
                             Ok(embs) => {
+                                let expected_dims = prov.dimensions();
                                 for e in embs {
+                                    let valid_dims = e.dims == expected_dims
+                                        && e.vector.len() == expected_dims
+                                        && e.vector.iter().all(|v| v.is_finite());
                                     let valid_sha = candidate_texts
                                         .get(&e.skill_id)
                                         .map(|(_, sha)| {
-                                            e.content_sha256.is_empty() || e.content_sha256 == *sha
+                                            !e.content_sha256.is_empty() && e.content_sha256 == *sha
                                         })
                                         .unwrap_or(false);
-                                    if valid_sha {
+                                    if valid_dims && valid_sha {
                                         cached_embeddings.insert(e.skill_id, e.vector);
                                     }
                                 }
@@ -552,17 +682,49 @@ fn embed_missing_candidates_with_fallback(
             .collect();
         let refs: Vec<&str> = items.iter().map(|(_, t, _)| t.as_str()).collect();
         let mut chunk_persist = Vec::with_capacity(items.len());
+        let cache_model_key = format!("{}@{}", prov.model_id(), prov.model_revision());
         match prov.embed_batch(&refs) {
-            Ok(vecs) => {
+            Ok(vecs) if vecs.len() == items.len() => {
                 for ((sk, _txt, sha), vec) in items.into_iter().zip(vecs) {
                     cached_embeddings.insert(sk.id.clone(), vec.clone());
                     chunk_persist.push(skill_registry::StoredEmbedding {
                         skill_id: sk.id.clone(),
-                        model_id: prov.model_id().to_string(),
+                        model_id: cache_model_key.clone(),
                         dims: prov.dimensions(),
                         vector: vec,
                         content_sha256: sha,
                     });
+                }
+            }
+            Ok(vecs) => {
+                let msg = format!(
+                    "Batch embedding returned {} vectors for {} candidates; falling back to per-item embedding",
+                    vecs.len(),
+                    items.len()
+                );
+                tracing::warn!("{}", msg);
+                warnings.push(msg);
+                for (sk, txt, sha) in items {
+                    match prov.embed_one(&txt) {
+                        Ok(vec) => {
+                            cached_embeddings.insert(sk.id.clone(), vec.clone());
+                            chunk_persist.push(skill_registry::StoredEmbedding {
+                                skill_id: sk.id.clone(),
+                                model_id: cache_model_key.clone(),
+                                dims: prov.dimensions(),
+                                vector: vec,
+                                content_sha256: sha,
+                            });
+                        }
+                        Err(item_err) => {
+                            let item_msg = format!(
+                                "Per-item embedding failed for skill '{}': {}",
+                                sk.id, item_err
+                            );
+                            tracing::warn!("{}", item_msg);
+                            warnings.push(item_msg);
+                        }
+                    }
                 }
             }
             Err(batch_err) => {
@@ -579,7 +741,7 @@ fn embed_missing_candidates_with_fallback(
                             cached_embeddings.insert(sk.id.clone(), vec.clone());
                             chunk_persist.push(skill_registry::StoredEmbedding {
                                 skill_id: sk.id.clone(),
-                                model_id: prov.model_id().to_string(),
+                                model_id: cache_model_key.clone(),
                                 dims: prov.dimensions(),
                                 vector: vec,
                                 content_sha256: sha,
