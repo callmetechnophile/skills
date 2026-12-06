@@ -1,0 +1,456 @@
+{
+  "schema_version": "1.1",
+  "dataset_path": "benchmarks/v0.5/real_queries_v3.json",
+  "dataset_sha256": "57d0e7f964bd6676a7ae883ddf50cd6fdbe269681b5dbbdb32fe8e82269d9fe3",
+  "dataset_schema_version": "3.0",
+  "dataset_type": "real-repo-skills-provisional-v3",
+  "review_status": "provisional-author-curated-blinded-protocol-defined",
+  "corpus_size": 3241,
+  "onnx_evaluated": true,
+  "model_id": "sentence-transformers/all-MiniLM-L6-v2",
+  "model_revision": "1110a243fdf4706b3f48f1d95db1a4f5529b4d41",
+  "embedding_compute_ms": 40312.061464000006,
+  "peak_rss_mb": 220.96,
+  "splits": [
+    {
+      "split": "tune",
+      "modes": [
+        {
+          "mode": "neural_only",
+          "inference_backend": "onnx_real",
+          "query_count": 60,
+          "positive_query_count": 57,
+          "negative_query_count": 3,
+          "mrr_at_10": 0.8216374269005847,
+          "recall_at_10": 0.8567251461988304,
+          "precision_at_10": 0.2017543859649121,
+          "ndcg_at_10": 0.7839613987832225,
+          "negative_abstention_rate": 1.0,
+          "negative_false_positive_rate": 0.0,
+          "positive_false_abstention_rate": 0.0,
+          "pos_top1_confidence_min": 0.4936999976634979,
+          "pos_top1_confidence_p10": 0.6122999787330627,
+          "pos_top1_confidence_median": 0.757099986076355,
+          "pos_top1_confidence_max": 0.8968999981880188,
+          "neg_top1_confidence_min": 0.25459998846054077,
+          "neg_top1_confidence_max": 0.36550000309944153,
+          "negative_queries": [
+            {
+              "id": "t41",
+              "top1_confidence": 0.32120001316070557,
+              "confidence_band": "low",
+              "abstained": true
+            },
+            {
+              "id": "t42",
+              "top1_confidence": 0.36550000309944153,
+              "confidence_band": "low",
+              "abstained": true
+            },
+            {
+              "id": "t60",
+              "top1_confidence": 0.25459998846054077,
+              "confidence_band": "low",
+              "abstained": true
+            }
+          ],
+          "p50_ms": 9.621242,
+          "p95_ms": 10.703968,
+          "p99_ms": 12.161879
+        },
+        {
+          "mode": "hybrid_calibrated_w035",
+          "inference_backend": "onnx_real",
+          "query_count": 60,
+          "positive_query_count": 57,
+          "negative_query_count": 3,
+          "mrr_at_10": 0.740128098022835,
+          "recall_at_10": 0.827485380116959,
+          "precision_at_10": 0.19298245614035073,
+          "ndcg_at_10": 0.7034205151056383,
+          "negative_abstention_rate": 1.0,
+          "negative_false_positive_rate": 0.0,
+          "positive_false_abstention_rate": 0.0,
+          "pos_top1_confidence_min": 0.4410000145435333,
+          "pos_top1_confidence_p10": 0.5769000053405762,
+          "pos_top1_confidence_median": 0.704200029373169,
+          "pos_top1_confidence_max": 0.8968999981880188,
+          "neg_top1_confidence_min": 0.13940000534057617,
+          "neg_top1_confidence_max": 0.2962000072002411,
+          "negative_queries": [
+            {
+              "id": "t41",
+              "top1_confidence": 0.2962000072002411,
+              "confidence_band": "low",
+              "abstained": true
+            },
+            {
+              "id": "t42",
+              "top1_confidence": 0.13940000534057617,
+              "confidence_band": "insufficient",
+              "abstained": true
+            },
+            {
+              "id": "t60",
+              "top1_confidence": 0.28360000252723694,
+              "confidence_band": "low",
+              "abstained": true
+            }
+          ],
+          "p50_ms": 10.120832,
+          "p95_ms": 11.435888,
+          "p99_ms": 11.739353
+        },
+        {
+          "mode": "hybrid_calibrated_w065",
+          "inference_backend": "onnx_real",
+          "query_count": 60,
+          "positive_query_count": 57,
+          "negative_query_count": 3,
+          "mrr_at_10": 0.7842801448064606,
+          "recall_at_10": 0.8333333333333334,
+          "precision_at_10": 0.19473684210526299,
+          "ndcg_at_10": 0.7389213012655168,
+          "negative_abstention_rate": 1.0,
+          "negative_false_positive_rate": 0.0,
+          "positive_false_abstention_rate": 0.0,
+          "pos_top1_confidence_min": 0.4936999976634979,
+          "pos_top1_confidence_p10": 0.6122999787330627,
+          "pos_top1_confidence_median": 0.7394000291824341,
+          "pos_top1_confidence_max": 0.8968999981880188,
+          "neg_top1_confidence_min": 0.28360000252723694,
+          "neg_top1_confidence_max": 0.36550000309944153,
+          "negative_queries": [
+            {
+              "id": "t41",
+              "top1_confidence": 0.2962000072002411,
+              "confidence_band": "low",
+              "abstained": true
+            },
+            {
+              "id": "t42",
+              "top1_confidence": 0.36550000309944153,
+              "confidence_band": "low",
+              "abstained": true
+            },
+            {
+              "id": "t60",
+              "top1_confidence": 0.28360000252723694,
+              "confidence_band": "low",
+              "abstained": true
+            }
+          ],
+          "p50_ms": 9.832989,
+          "p95_ms": 10.76543,
+          "p99_ms": 10.917919
+        },
+        {
+          "mode": "bm25_fallback",
+          "inference_backend": "bm25_fallback",
+          "query_count": 60,
+          "positive_query_count": 57,
+          "negative_query_count": 3,
+          "mrr_at_10": 0.617857142857143,
+          "recall_at_10": 0.543859649122807,
+          "precision_at_10": 0.12456140350877189,
+          "ndcg_at_10": 0.5173894471627778,
+          "negative_abstention_rate": 1.0,
+          "negative_false_positive_rate": 0.0,
+          "positive_false_abstention_rate": 0.08771929824561403,
+          "pos_top1_confidence_min": 0.36399999260902405,
+          "pos_top1_confidence_p10": 0.43720000982284546,
+          "pos_top1_confidence_median": 0.6240000128746033,
+          "pos_top1_confidence_max": 0.9332000017166138,
+          "neg_top1_confidence_min": 0.2962999939918518,
+          "neg_top1_confidence_max": 0.3091999888420105,
+          "negative_queries": [
+            {
+              "id": "t41",
+              "top1_confidence": 0.3025999963283539,
+              "confidence_band": "low",
+              "abstained": true
+            },
+            {
+              "id": "t42",
+              "top1_confidence": 0.3091999888420105,
+              "confidence_band": "low",
+              "abstained": true
+            },
+            {
+              "id": "t60",
+              "top1_confidence": 0.2962999939918518,
+              "confidence_band": "low",
+              "abstained": true
+            }
+          ],
+          "p50_ms": 3.998366,
+          "p95_ms": 4.308202,
+          "p99_ms": 4.372077
+        },
+        {
+          "mode": "3gram_fallback",
+          "inference_backend": "ngram_fallback",
+          "query_count": 60,
+          "positive_query_count": 57,
+          "negative_query_count": 3,
+          "mrr_at_10": 0.6347953216374269,
+          "recall_at_10": 0.5292397660818714,
+          "precision_at_10": 0.12280701754385963,
+          "ndcg_at_10": 0.5278746656438501,
+          "negative_abstention_rate": 1.0,
+          "negative_false_positive_rate": 0.0,
+          "positive_false_abstention_rate": 0.19298245614035087,
+          "pos_top1_confidence_min": 0.3149000108242035,
+          "pos_top1_confidence_p10": 0.3815999925136566,
+          "pos_top1_confidence_median": 0.5766000151634216,
+          "pos_top1_confidence_max": 0.836899995803833,
+          "neg_top1_confidence_min": 0.22920000553131104,
+          "neg_top1_confidence_max": 0.31189998984336853,
+          "negative_queries": [
+            {
+              "id": "t41",
+              "top1_confidence": 0.31189998984336853,
+              "confidence_band": "low",
+              "abstained": true
+            },
+            {
+              "id": "t42",
+              "top1_confidence": 0.27219998836517334,
+              "confidence_band": "low",
+              "abstained": true
+            },
+            {
+              "id": "t60",
+              "top1_confidence": 0.22920000553131104,
+              "confidence_band": "insufficient",
+              "abstained": true
+            }
+          ],
+          "p50_ms": 50.854515000000006,
+          "p95_ms": 52.178084,
+          "p99_ms": 52.449191
+        }
+      ]
+    },
+    {
+      "split": "eval",
+      "modes": [
+        {
+          "mode": "neural_only",
+          "inference_backend": "onnx_real",
+          "query_count": 36,
+          "positive_query_count": 33,
+          "negative_query_count": 3,
+          "mrr_at_10": 0.735137085137085,
+          "recall_at_10": 0.8585858585858587,
+          "precision_at_10": 0.1727272727272728,
+          "ndcg_at_10": 0.7379241279450315,
+          "negative_abstention_rate": 1.0,
+          "negative_false_positive_rate": 0.0,
+          "positive_false_abstention_rate": 0.0,
+          "pos_top1_confidence_min": 0.4756999909877777,
+          "pos_top1_confidence_p10": 0.5669000148773193,
+          "pos_top1_confidence_median": 0.7027999758720398,
+          "pos_top1_confidence_max": 0.9362000226974487,
+          "neg_top1_confidence_min": 0.22759999334812164,
+          "neg_top1_confidence_max": 0.2971000075340271,
+          "negative_queries": [
+            {
+              "id": "e21",
+              "top1_confidence": 0.2971000075340271,
+              "confidence_band": "low",
+              "abstained": true
+            },
+            {
+              "id": "e22",
+              "top1_confidence": 0.2743000090122223,
+              "confidence_band": "low",
+              "abstained": true
+            },
+            {
+              "id": "e36",
+              "top1_confidence": 0.22759999334812164,
+              "confidence_band": "insufficient",
+              "abstained": true
+            }
+          ],
+          "p50_ms": 10.52612,
+          "p95_ms": 12.175548,
+          "p99_ms": 13.166086
+        },
+        {
+          "mode": "hybrid_calibrated_w035",
+          "inference_backend": "onnx_real",
+          "query_count": 36,
+          "positive_query_count": 33,
+          "negative_query_count": 3,
+          "mrr_at_10": 0.5787878787878789,
+          "recall_at_10": 0.7323232323232323,
+          "precision_at_10": 0.14848484848484855,
+          "ndcg_at_10": 0.5833480553049462,
+          "negative_abstention_rate": 1.0,
+          "negative_false_positive_rate": 0.0,
+          "positive_false_abstention_rate": 0.0,
+          "pos_top1_confidence_min": 0.4553000032901764,
+          "pos_top1_confidence_p10": 0.5005000233650208,
+          "pos_top1_confidence_median": 0.6843000054359436,
+          "pos_top1_confidence_max": 0.9362000226974487,
+          "neg_top1_confidence_min": 0.17059999704360962,
+          "neg_top1_confidence_max": 0.30059999227523804,
+          "negative_queries": [
+            {
+              "id": "e21",
+              "top1_confidence": 0.30059999227523804,
+              "confidence_band": "low",
+              "abstained": true
+            },
+            {
+              "id": "e22",
+              "top1_confidence": 0.17059999704360962,
+              "confidence_band": "insufficient",
+              "abstained": true
+            },
+            {
+              "id": "e36",
+              "top1_confidence": 0.22759999334812164,
+              "confidence_band": "insufficient",
+              "abstained": true
+            }
+          ],
+          "p50_ms": 10.710277000000001,
+          "p95_ms": 11.902328,
+          "p99_ms": 12.061147
+        },
+        {
+          "mode": "hybrid_calibrated_w065",
+          "inference_backend": "onnx_real",
+          "query_count": 36,
+          "positive_query_count": 33,
+          "negative_query_count": 3,
+          "mrr_at_10": 0.6868686868686869,
+          "recall_at_10": 0.803030303030303,
+          "precision_at_10": 0.16060606060606067,
+          "ndcg_at_10": 0.6863353690076381,
+          "negative_abstention_rate": 1.0,
+          "negative_false_positive_rate": 0.0,
+          "positive_false_abstention_rate": 0.0,
+          "pos_top1_confidence_min": 0.4553000032901764,
+          "pos_top1_confidence_p10": 0.5393000245094299,
+          "pos_top1_confidence_median": 0.6881999969482422,
+          "pos_top1_confidence_max": 0.9362000226974487,
+          "neg_top1_confidence_min": 0.22759999334812164,
+          "neg_top1_confidence_max": 0.30059999227523804,
+          "negative_queries": [
+            {
+              "id": "e21",
+              "top1_confidence": 0.30059999227523804,
+              "confidence_band": "low",
+              "abstained": true
+            },
+            {
+              "id": "e22",
+              "top1_confidence": 0.2743000090122223,
+              "confidence_band": "low",
+              "abstained": true
+            },
+            {
+              "id": "e36",
+              "top1_confidence": 0.22759999334812164,
+              "confidence_band": "insufficient",
+              "abstained": true
+            }
+          ],
+          "p50_ms": 10.573131,
+          "p95_ms": 11.367194000000001,
+          "p99_ms": 11.831351
+        },
+        {
+          "mode": "bm25_fallback",
+          "inference_backend": "bm25_fallback",
+          "query_count": 36,
+          "positive_query_count": 33,
+          "negative_query_count": 3,
+          "mrr_at_10": 0.4260942760942761,
+          "recall_at_10": 0.4494949494949495,
+          "precision_at_10": 0.09090909090909094,
+          "ndcg_at_10": 0.3767250044893877,
+          "negative_abstention_rate": 1.0,
+          "negative_false_positive_rate": 0.0,
+          "positive_false_abstention_rate": 0.09090909090909091,
+          "pos_top1_confidence_min": 0.37119999527931213,
+          "pos_top1_confidence_p10": 0.427700012922287,
+          "pos_top1_confidence_median": 0.5809000134468079,
+          "pos_top1_confidence_max": 0.9355000257492065,
+          "neg_top1_confidence_min": 0.0,
+          "neg_top1_confidence_max": 0.3043000102043152,
+          "negative_queries": [
+            {
+              "id": "e21",
+              "top1_confidence": 0.3043000102043152,
+              "confidence_band": "low",
+              "abstained": true
+            },
+            {
+              "id": "e22",
+              "top1_confidence": 0.2761000096797943,
+              "confidence_band": "low",
+              "abstained": true
+            },
+            {
+              "id": "e36",
+              "top1_confidence": 0.0,
+              "confidence_band": "insufficient",
+              "abstained": true
+            }
+          ],
+          "p50_ms": 4.338917,
+          "p95_ms": 4.75352,
+          "p99_ms": 4.795484
+        },
+        {
+          "mode": "3gram_fallback",
+          "inference_backend": "ngram_fallback",
+          "query_count": 36,
+          "positive_query_count": 33,
+          "negative_query_count": 3,
+          "mrr_at_10": 0.42424242424242425,
+          "recall_at_10": 0.36363636363636365,
+          "precision_at_10": 0.07272727272727275,
+          "ndcg_at_10": 0.35216797499015057,
+          "negative_abstention_rate": 1.0,
+          "negative_false_positive_rate": 0.0,
+          "positive_false_abstention_rate": 0.12121212121212122,
+          "pos_top1_confidence_min": 0.25679999589920044,
+          "pos_top1_confidence_p10": 0.40700000524520874,
+          "pos_top1_confidence_median": 0.5634999871253967,
+          "pos_top1_confidence_max": 0.8841999769210815,
+          "neg_top1_confidence_min": 0.11729999631643295,
+          "neg_top1_confidence_max": 0.3163999915122986,
+          "negative_queries": [
+            {
+              "id": "e21",
+              "top1_confidence": 0.23190000653266907,
+              "confidence_band": "insufficient",
+              "abstained": true
+            },
+            {
+              "id": "e22",
+              "top1_confidence": 0.3163999915122986,
+              "confidence_band": "low",
+              "abstained": true
+            },
+            {
+              "id": "e36",
+              "top1_confidence": 0.11729999631643295,
+              "confidence_band": "insufficient",
+              "abstained": true
+            }
+          ],
+          "p50_ms": 50.97721,
+          "p95_ms": 63.608127,
+          "p99_ms": 70.682798
+        }
+      ]
+    }
+  ]
+}
