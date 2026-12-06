@@ -171,7 +171,7 @@ Inspect all options via `cargo run -p router-cli -- --help` (or `skill-router --
 - `model-verify`: Verify local ONNX model manifest and SHA-256 checksum
 - `model-install`: Install local ONNX model and vocab after SHA-256 verification
 - `install-skill`: Install skill from upstream repository (**dry-run by default** unless `--execute` is passed)
-- `remove-skill --skill <ID> [--dry-run | --yes]` (alias `uninstall-skill`): Remove an installed skill from `.installed-skills.json` and its canonicalized subdirectory inside `--root` (prompts `[y/N]` on interactive TTYs; requires `--yes` or `--dry-run` in non-interactive mode)
+- `remove-skill --skill <ID> [--dry-run | --yes]` (alias `uninstall-skill`): Transactionally remove an installed skill from `.installed-skills.json` and its validated workspace subdirectory via `skill-lifecycle` (`fd-lock`, `.skill-router-tx.json` staging/rollback, symlink boundary checks; prompts `[y/N]` on interactive TTYs and requires `--yes` or `--dry-run` in non-interactive mode)
 - `list-skills`: List installed skills from `.installed-skills.json`
 - `verify-skills`: Verify cryptographic integrity of installed skills
 - `recover`: Run `.skill-router-tx.json` lifecycle crash recovery explicitly and report before/after journal status

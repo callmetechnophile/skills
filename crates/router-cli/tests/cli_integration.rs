@@ -623,3 +623,56 @@ fn test_cli_doctor_json() {
 
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn test_cli_inspect_rejects_external_catalogue_path() {
+    let root = setup_temp_workspace("cli_inspect_ext");
+    let external = std::env::temp_dir().join(format!("cli_ext_target_{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&external).unwrap();
+    std::fs::write(
+        external.join("SKILL.md"),
+        "---\nname: ext-skill\ndescription: External secret\n---\n# Secret\n",
+    )
+    .unwrap();
+
+    let db_path = root.join("catalog").join("skills.db");
+    let mut store = skill_discovery::SqliteCatalogueStore::open(&db_path).unwrap();
+    let meta = skill_registry::SkillMetadata {
+        id: "ext-skill".to_string(),
+        name: "ext-skill".to_string(),
+        slug: "ext-skill".to_string(),
+        description: "External test".to_string(),
+        path: Some(external.to_str().unwrap().to_string()),
+        repository: None,
+        skill_directory: Some(external.to_str().unwrap().to_string()),
+        tags: vec![],
+        license: "MIT".to_string(),
+        verified: false,
+        supported_agents: None,
+        stars: 0,
+        security_status: "UNSCANNED".to_string(),
+        registry: "json".to_string(),
+        source: None,
+    };
+    skill_registry::CatalogueStore::upsert_batch(&mut store, &[meta]).unwrap();
+
+    let out = Command::new(bin())
+        .args([
+            "--root",
+            root.to_str().unwrap(),
+            "--json",
+            "inspect",
+            "ext-skill",
+        ])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let val: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(val["found_in_catalogue"], true);
+    assert!(val["skill_dir"].is_null());
+    assert!(val["directory_sha256"].is_null());
+    assert!(val["security_assessment"].is_null());
+
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&external);
+}

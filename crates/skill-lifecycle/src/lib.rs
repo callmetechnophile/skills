@@ -58,6 +58,13 @@ pub enum LifecycleError {
     LockTimeout(String),
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+enum TxOperation {
+    #[default]
+    Install,
+    Remove,
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 enum TxStage {
     Prepared,
@@ -68,6 +75,8 @@ enum TxStage {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct PendingTx {
     tx_id: String,
+    #[serde(default)]
+    operation: TxOperation,
     stage: TxStage,
     skill_id: String,
     dest_rel_dir: String,
@@ -75,6 +84,15 @@ struct PendingTx {
     backup_rel_dir: String,
     had_existing_dir: bool,
     expected_hash: String,
+}
+
+/// Result of a transactional skill uninstallation (ledger + workspace directory).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct UninstallReport {
+    pub removed_skill: InstalledSkill,
+    pub removed_from_ledger: bool,
+    pub removed_from_disk: bool,
+    pub tx_id: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -213,6 +231,14 @@ struct TestInstallHooks {
     pause_after_replace_ready_file: Option<PathBuf>,
     pause_before_stage8_lock_ready: Option<std::sync::mpsc::Sender<()>>,
     pause_before_stage8_lock_resume: Option<std::sync::mpsc::Receiver<()>>,
+}
+
+#[cfg(test)]
+#[derive(Default)]
+struct TestUninstallHooks {
+    fail_after_backup_crash: bool,
+    fail_ledger_save: bool,
+    fail_after_commit_crash: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -392,6 +418,10 @@ impl InstalledTracker {
             .and_then(|f| f.to_str())
             .unwrap_or(".installed-skills.json");
         parent.join(format!("{}.lock", filename))
+    }
+
+    pub fn ledger_path(&self) -> &Path {
+        &self.ledger_path
     }
 
     pub fn tx_intent_path(&self) -> PathBuf {
@@ -595,6 +625,35 @@ impl InstalledTracker {
             }
             std::fs::remove_file(&tx_path)?;
             return Ok(());
+        }
+
+        if tx.operation == TxOperation::Remove {
+            let ledger = self.load_ledger_unlocked()?;
+            let still_in_ledger = ledger.installed.iter().any(|s| s.skill_id == tx.skill_id);
+            if still_in_ledger {
+                // Pre-commit crash: restore backup_dir -> dest_dir if staged.
+                if tx.had_existing_dir && Self::path_exists_no_follow(&backup_dir)? {
+                    if Self::path_exists_no_follow(&dest_dir)? {
+                        Self::remove_path_any(&dest_dir)?;
+                    }
+                    std::fs::rename(&backup_dir, &dest_dir)?;
+                    Self::sync_parent_dir(&dest_dir)?;
+                }
+                let rolled_back_tx = PendingTx {
+                    stage: TxStage::RolledBack,
+                    ..tx
+                };
+                self.write_tx_intent_unlocked(&rolled_back_tx)?;
+                std::fs::remove_file(&tx_path)?;
+                return Ok(());
+            } else {
+                // Post-commit crash: ledger entry was already removed; finish backup cleanup.
+                if Self::path_exists_no_follow(&backup_dir)? {
+                    Self::remove_path_any(&backup_dir)?;
+                }
+                std::fs::remove_file(&tx_path)?;
+                return Ok(());
+            }
         }
 
         let ledger = self.load_ledger_unlocked()?;
@@ -999,6 +1058,243 @@ impl InstalledTracker {
             } else {
                 Ok(None)
             }
+        })
+    }
+
+    /// Transactionally removes an installed skill from both `.installed-skills.json` and disk.
+    ///
+    /// Acquires the exclusive lifecycle lock, resolves any pending transactions, validates the
+    /// target path against the canonical workspace root (rejecting traversal and external
+    /// symlinks while safely unlinking dangling symlinks), stages removal via `.skill-router-tx.json`,
+    /// updates the ledger, and rolls back if any filesystem or ledger step fails.
+    pub fn uninstall_skill(
+        &self,
+        skill_id_or_name: &str,
+    ) -> Result<UninstallReport, LifecycleError> {
+        self.uninstall_skill_impl(
+            skill_id_or_name,
+            #[cfg(test)]
+            TestUninstallHooks::default(),
+        )
+    }
+
+    #[cfg(test)]
+    fn uninstall_skill_with_hooks(
+        &self,
+        skill_id_or_name: &str,
+        hooks: TestUninstallHooks,
+    ) -> Result<UninstallReport, LifecycleError> {
+        self.uninstall_skill_impl(skill_id_or_name, hooks)
+    }
+
+    fn validate_removal_target(
+        &self,
+        raw_rel_path: &str,
+    ) -> Result<(String, PathBuf, bool), LifecycleError> {
+        let rel_dir = validate_relative_dir_path(raw_rel_path)?;
+        let canon_root = std::fs::canonicalize(&self.root_dir)?;
+        let dest_dir = self.root_dir.join(&rel_dir);
+
+        // Validate every existing ancestor between root_dir and dest_dir stays inside canon_root
+        // (catches symlinked intermediate directories pointing outside the workspace).
+        let mut cursor = self.root_dir.clone();
+        let parts: Vec<&str> = rel_dir.split('/').collect();
+        for part in parts.iter().take(parts.len().saturating_sub(1)) {
+            cursor.push(part);
+            if Self::path_exists_no_follow(&cursor)? {
+                let canon_anc = std::fs::canonicalize(&cursor)?;
+                if !canon_anc.starts_with(&canon_root) {
+                    return Err(LifecycleError::InvalidPath(format!(
+                        "Refusing to traverse ancestor '{}' outside workspace root '{}'.",
+                        cursor.display(),
+                        canon_root.display()
+                    )));
+                }
+            }
+        }
+
+        let existed = Self::path_exists_no_follow(&dest_dir)?;
+        if existed {
+            let parent = dest_dir.parent().ok_or_else(|| {
+                LifecycleError::InvalidPath("Removal target has no parent directory.".to_string())
+            })?;
+            let canon_parent = std::fs::canonicalize(parent)?;
+            if !canon_parent.starts_with(&canon_root) {
+                return Err(LifecycleError::InvalidPath(format!(
+                    "Refusing to remove target '{}' whose parent escapes workspace root.",
+                    dest_dir.display()
+                )));
+            }
+
+            let meta = std::fs::symlink_metadata(&dest_dir)?;
+            if meta.file_type().is_symlink() {
+                match std::fs::canonicalize(&dest_dir) {
+                    Ok(canon_target) => {
+                        if !canon_target.starts_with(&canon_root) || canon_target == canon_root {
+                            return Err(LifecycleError::InvalidPath(format!(
+                                "Refusing to remove symlink '{}' pointing outside workspace root ('{}').",
+                                dest_dir.display(),
+                                canon_target.display()
+                            )));
+                        }
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                        // Dangling symlink inside a validated workspace parent: safe to unlink
+                        // without following.
+                    }
+                    Err(e) => return Err(LifecycleError::Io(e)),
+                }
+            } else {
+                let canon_target = std::fs::canonicalize(&dest_dir)?;
+                if !canon_target.starts_with(&canon_root) || canon_target == canon_root {
+                    return Err(LifecycleError::InvalidPath(format!(
+                        "Refusing to remove path '{}' outside workspace root '{}'.",
+                        canon_target.display(),
+                        canon_root.display()
+                    )));
+                }
+            }
+        }
+
+        Ok((rel_dir, dest_dir, existed))
+    }
+
+    fn uninstall_skill_impl(
+        &self,
+        skill_id_or_name: &str,
+        #[cfg(test)] hooks: TestUninstallHooks,
+    ) -> Result<UninstallReport, LifecycleError> {
+        self.with_exclusive_lock(|| {
+            self.recover_pending_transactions_unlocked()?;
+            let mut ledger = self.load_ledger_unlocked()?;
+            let pos = ledger
+                .installed
+                .iter()
+                .position(|s| s.skill_id == skill_id_or_name)
+                .or_else(|| ledger.installed.iter().position(|s| s.name == skill_id_or_name))
+                .ok_or_else(|| {
+                    LifecycleError::InstallationFailed(format!(
+                        "Installed skill '{}' not found in .installed-skills.json.",
+                        skill_id_or_name
+                    ))
+                })?;
+
+            let target_entry = ledger.installed[pos].clone();
+            let (rel_dir, dest_dir, had_existing_dir) =
+                self.validate_removal_target(&target_entry.installation_path)?;
+
+            let tx_id = uuid::Uuid::new_v4().to_string();
+            let backup_rel_dir = format!(".agents/skills/.remove-backup.{}", tx_id);
+            let backup_dir = self.root_dir.join(&backup_rel_dir);
+
+            let pending_tx = PendingTx {
+                tx_id: tx_id.clone(),
+                operation: TxOperation::Remove,
+                stage: TxStage::Prepared,
+                skill_id: target_entry.skill_id.clone(),
+                dest_rel_dir: rel_dir.clone(),
+                staging_rel_dir: rel_dir,
+                backup_rel_dir,
+                had_existing_dir,
+                expected_hash: target_entry.content_hash.clone(),
+            };
+            self.write_tx_intent_unlocked(&pending_tx)?;
+
+            if had_existing_dir {
+                if let Some(backup_parent) = backup_dir.parent() {
+                    if let Err(e) = std::fs::create_dir_all(backup_parent) {
+                        let _ = self.write_tx_intent_unlocked(&PendingTx {
+                            stage: TxStage::RolledBack,
+                            ..pending_tx.clone()
+                        });
+                        let _ = std::fs::remove_file(self.tx_intent_path());
+                        return Err(LifecycleError::Io(e));
+                    }
+                }
+                if let Err(e) = std::fs::rename(&dest_dir, &backup_dir) {
+                    let _ = self.write_tx_intent_unlocked(&PendingTx {
+                        stage: TxStage::RolledBack,
+                        ..pending_tx.clone()
+                    });
+                    let _ = std::fs::remove_file(self.tx_intent_path());
+                    return Err(LifecycleError::Io(e));
+                }
+                let _ = Self::sync_parent_dir(&dest_dir);
+            }
+
+            #[cfg(test)]
+            if hooks.fail_after_backup_crash {
+                return Err(LifecycleError::TransactionFailed {
+                    stage: "RemovePreparedCrash".to_string(),
+                    message: "Simulated crash after staging removal backup".to_string(),
+                });
+            }
+
+            ledger.installed.remove(pos);
+            #[cfg(test)]
+            let save_res = if hooks.fail_ledger_save {
+                Err(LifecycleError::Io(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "Simulated ledger save failure",
+                )))
+            } else {
+                self.save_ledger_unlocked(ledger)
+            };
+            #[cfg(not(test))]
+            let save_res = self.save_ledger_unlocked(ledger);
+
+            if let Err(save_err) = save_res {
+                if had_existing_dir && Self::path_exists_no_follow(&backup_dir).unwrap_or(false) {
+                    if let Err(restore_err) = std::fs::rename(&backup_dir, &dest_dir) {
+                        return Err(LifecycleError::TransactionFailed {
+                            stage: "RemoveRollbackFailed".to_string(),
+                            message: format!(
+                                "Ledger update failed ({}) and backup restore '{}' -> '{}' failed ({}); preserving journal '{}'.",
+                                save_err,
+                                backup_dir.display(),
+                                dest_dir.display(),
+                                restore_err,
+                                self.tx_intent_path().display()
+                            ),
+                        });
+                    }
+                    let _ = Self::sync_parent_dir(&dest_dir);
+                }
+                let rolled_back_tx = PendingTx {
+                    stage: TxStage::RolledBack,
+                    ..pending_tx
+                };
+                if self.write_tx_intent_unlocked(&rolled_back_tx).is_ok() {
+                    let _ = std::fs::remove_file(self.tx_intent_path());
+                }
+                return Err(save_err);
+            }
+
+            let committed_tx = PendingTx {
+                stage: TxStage::Committed,
+                ..pending_tx
+            };
+            self.write_tx_intent_unlocked(&committed_tx)?;
+
+            #[cfg(test)]
+            if hooks.fail_after_commit_crash {
+                return Err(LifecycleError::TransactionFailed {
+                    stage: "RemoveCommittedCrash".to_string(),
+                    message: "Simulated crash after ledger commit before backup cleanup".to_string(),
+                });
+            }
+
+            if had_existing_dir && Self::path_exists_no_follow(&backup_dir)? {
+                Self::remove_path_any(&backup_dir)?;
+            }
+            std::fs::remove_file(self.tx_intent_path())?;
+
+            Ok(UninstallReport {
+                removed_skill: target_entry,
+                removed_from_ledger: true,
+                removed_from_disk: had_existing_dir,
+                tx_id,
+            })
         })
     }
 
@@ -1513,6 +1809,7 @@ impl InstalledTracker {
             let had_existing_dir = Self::path_exists_no_follow(&dest_abs_dir)?;
             let pending_tx = PendingTx {
                 tx_id: tx_id.to_string(),
+                operation: TxOperation::Install,
                 stage: TxStage::Prepared,
                 skill_id: skill_id.clone(),
                 dest_rel_dir: dest_rel_dir.clone(),
@@ -3455,6 +3752,7 @@ mod tests {
         let tx_id = uuid::Uuid::new_v4().to_string();
         let pending = PendingTx {
             tx_id: tx_id.clone(),
+            operation: TxOperation::Install,
             stage: TxStage::Prepared,
             skill_id: "owner/repo:skills/demo".to_string(),
             dest_rel_dir: ".agents/skills/demo".to_string(),
@@ -3796,6 +4094,7 @@ mod tests {
 
         let pending = PendingTx {
             tx_id: "tx_same".to_string(),
+            operation: TxOperation::Install,
             stage: TxStage::Prepared,
             skill_id: "owner/repo:skills/demo".to_string(),
             dest_rel_dir: ".agents/skills/demo".to_string(),
@@ -4128,6 +4427,7 @@ mod tests {
 
         let pending = PendingTx {
             tx_id: tx_id.clone(),
+            operation: TxOperation::Install,
             stage: TxStage::Committed,
             skill_id: "owner/repo/demo".to_string(),
             dest_rel_dir: ".agents/skills/demo".to_string(),
@@ -4344,6 +4644,7 @@ mod tests {
 
         let pending = PendingTx {
             tx_id: tx_id.clone(),
+            operation: TxOperation::Install,
             stage: TxStage::Prepared,
             skill_id: "owner/repo/demo".to_string(),
             dest_rel_dir: ".agents/skills/demo".to_string(),
@@ -4364,6 +4665,385 @@ mod tests {
         // Idempotent repeated recovery
         tracker.recover().unwrap();
         assert_eq!(std::fs::read_link(&dest_dir).unwrap(), missing_target);
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_uninstall_skill_success_and_removes_ledger_and_dir() {
+        let temp_dir =
+            std::env::temp_dir().join(format!("test_uninstall_ok_{}", uuid::Uuid::new_v4()));
+        let skill_dir = temp_dir.join(".agents/skills/demo");
+        std::fs::create_dir_all(&skill_dir).unwrap();
+        std::fs::write(skill_dir.join("SKILL.md"), "# Demo\n").unwrap();
+
+        let tracker = create_test_tracker(&temp_dir);
+        let entry = InstalledSkill {
+            skill_id: "owner/repo:skills/demo".to_string(),
+            name: "demo".to_string(),
+            version: "1.0.0".to_string(),
+            source: "owner/repo".to_string(),
+            commit_sha: "abc1234".to_string(),
+            license: "Apache-2.0".to_string(),
+            installation_path: ".agents/skills/demo".to_string(),
+            target_agent: "antigravity".to_string(),
+            content_hash: compute_directory_sha256(&skill_dir).unwrap(),
+            trust_status: "APPROVED".to_string(),
+            installed_at: Utc::now(),
+            last_verification: Utc::now(),
+            last_tx_id: None,
+        };
+        tracker.record_installation(entry, false).unwrap();
+
+        let report = tracker.uninstall_skill("owner/repo:skills/demo").unwrap();
+        assert!(report.removed_from_ledger);
+        assert!(report.removed_from_disk);
+        assert!(!skill_dir.exists());
+        assert!(!tracker.tx_intent_path().exists());
+        assert!(tracker.list_skills().unwrap().is_empty());
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_uninstall_skill_rejects_traversal_and_absolute_paths_preserving_ledger() {
+        for bad_path in [
+            "../outside",
+            ".agents/skills/../../outside",
+            "/tmp/outside",
+            "C:\\outside",
+        ] {
+            let temp_dir = std::env::temp_dir()
+                .join(format!("test_uninstall_badpath_{}", uuid::Uuid::new_v4()));
+            std::fs::create_dir_all(&temp_dir).unwrap();
+            let tracker = create_test_tracker(&temp_dir);
+            let entry = InstalledSkill {
+                skill_id: "owner/repo:bad".to_string(),
+                name: "bad".to_string(),
+                version: "1.0.0".to_string(),
+                source: "owner/repo".to_string(),
+                commit_sha: "abc1234".to_string(),
+                license: "Apache-2.0".to_string(),
+                installation_path: bad_path.to_string(),
+                target_agent: "antigravity".to_string(),
+                content_hash: "0".repeat(64),
+                trust_status: "APPROVED".to_string(),
+                installed_at: Utc::now(),
+                last_verification: Utc::now(),
+                last_tx_id: None,
+            };
+            tracker
+                .save_ledger_unlocked(LedgerFile {
+                    schema_version: "1.0".to_string(),
+                    last_updated: Utc::now(),
+                    installed: vec![entry],
+                })
+                .unwrap();
+
+            let res = tracker.uninstall_skill("owner/repo:bad");
+            assert!(
+                matches!(res, Err(LifecycleError::InvalidPath(_))),
+                "expected InvalidPath for {bad_path}: {res:?}"
+            );
+            // Ledger must remain intact when validation rejects removal.
+            assert_eq!(tracker.list_skills().unwrap().len(), 1);
+            let _ = std::fs::remove_dir_all(&temp_dir);
+        }
+    }
+
+    #[test]
+    fn test_uninstall_skill_rejects_external_symlink_preserving_ledger_and_target() {
+        let temp_dir =
+            std::env::temp_dir().join(format!("test_uninstall_ext_sym_{}", uuid::Uuid::new_v4()));
+        let workspace = temp_dir.join("workspace");
+        let external = temp_dir.join("external_target");
+        let skills_base = workspace.join(".agents/skills");
+        std::fs::create_dir_all(&skills_base).unwrap();
+        std::fs::create_dir_all(&external).unwrap();
+        std::fs::write(external.join("keep.txt"), "do not delete").unwrap();
+
+        let link_path = skills_base.join("ext-link");
+        if !create_dangling_symlink_for_test(&external, &link_path) {
+            let _ = std::fs::remove_dir_all(&temp_dir);
+            return;
+        }
+
+        let tracker = create_test_tracker(&workspace);
+        let entry = InstalledSkill {
+            skill_id: "owner/repo:ext-link".to_string(),
+            name: "ext-link".to_string(),
+            version: "1.0.0".to_string(),
+            source: "owner/repo".to_string(),
+            commit_sha: "abc1234".to_string(),
+            license: "Apache-2.0".to_string(),
+            installation_path: ".agents/skills/ext-link".to_string(),
+            target_agent: "antigravity".to_string(),
+            content_hash: "0".repeat(64),
+            trust_status: "APPROVED".to_string(),
+            installed_at: Utc::now(),
+            last_verification: Utc::now(),
+            last_tx_id: None,
+        };
+        tracker.record_installation(entry, false).unwrap();
+
+        let res = tracker.uninstall_skill("owner/repo:ext-link");
+        assert!(
+            matches!(res, Err(LifecycleError::InvalidPath(_))),
+            "expected InvalidPath: {res:?}"
+        );
+        assert_eq!(tracker.list_skills().unwrap().len(), 1);
+        assert!(external.join("keep.txt").is_file());
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_uninstall_skill_removes_dangling_symlink_without_following() {
+        let temp_dir =
+            std::env::temp_dir().join(format!("test_uninstall_dangling_{}", uuid::Uuid::new_v4()));
+        let skills_base = temp_dir.join(".agents/skills");
+        std::fs::create_dir_all(&skills_base).unwrap();
+
+        let link_path = skills_base.join("dangling");
+        let missing_target = temp_dir.join("nonexistent-target");
+        if !create_dangling_symlink_for_test(&missing_target, &link_path) {
+            let _ = std::fs::remove_dir_all(&temp_dir);
+            return;
+        }
+
+        let tracker = create_test_tracker(&temp_dir);
+        let entry = InstalledSkill {
+            skill_id: "owner/repo:dangling".to_string(),
+            name: "dangling".to_string(),
+            version: "1.0.0".to_string(),
+            source: "owner/repo".to_string(),
+            commit_sha: "abc1234".to_string(),
+            license: "Apache-2.0".to_string(),
+            installation_path: ".agents/skills/dangling".to_string(),
+            target_agent: "antigravity".to_string(),
+            content_hash: "0".repeat(64),
+            trust_status: "APPROVED".to_string(),
+            installed_at: Utc::now(),
+            last_verification: Utc::now(),
+            last_tx_id: None,
+        };
+        tracker.record_installation(entry, false).unwrap();
+
+        let report = tracker.uninstall_skill("owner/repo:dangling").unwrap();
+        assert!(report.removed_from_ledger);
+        assert!(report.removed_from_disk);
+        assert!(!InstalledTracker::path_exists_no_follow(&link_path).unwrap());
+        assert!(tracker.list_skills().unwrap().is_empty());
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_uninstall_skill_ledger_commit_failure_rolls_back_filesystem() {
+        let temp_dir = std::env::temp_dir().join(format!(
+            "test_uninstall_ledger_fail_{}",
+            uuid::Uuid::new_v4()
+        ));
+        let skill_dir = temp_dir.join(".agents/skills/demo");
+        std::fs::create_dir_all(&skill_dir).unwrap();
+        std::fs::write(skill_dir.join("SKILL.md"), "# Keep Me\n").unwrap();
+
+        let tracker = create_test_tracker(&temp_dir);
+        let entry = InstalledSkill {
+            skill_id: "owner/repo:demo".to_string(),
+            name: "demo".to_string(),
+            version: "1.0.0".to_string(),
+            source: "owner/repo".to_string(),
+            commit_sha: "abc1234".to_string(),
+            license: "Apache-2.0".to_string(),
+            installation_path: ".agents/skills/demo".to_string(),
+            target_agent: "antigravity".to_string(),
+            content_hash: compute_directory_sha256(&skill_dir).unwrap(),
+            trust_status: "APPROVED".to_string(),
+            installed_at: Utc::now(),
+            last_verification: Utc::now(),
+            last_tx_id: None,
+        };
+        tracker.record_installation(entry, false).unwrap();
+
+        let res = tracker.uninstall_skill_with_hooks(
+            "owner/repo:demo",
+            TestUninstallHooks {
+                fail_ledger_save: true,
+                ..Default::default()
+            },
+        );
+        assert!(res.is_err());
+        // Both ledger entry and skill directory must be rolled back intact.
+        assert_eq!(tracker.list_skills().unwrap().len(), 1);
+        assert!(skill_dir.join("SKILL.md").is_file());
+        assert!(!tracker.tx_intent_path().exists());
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_uninstall_skill_interrupted_pre_and_post_commit_recovery_is_idempotent() {
+        // 1. Pre-commit crash: backup staged, ledger still has entry -> recover() restores dir
+        let temp_dir =
+            std::env::temp_dir().join(format!("test_uninstall_crash_pre_{}", uuid::Uuid::new_v4()));
+        let skill_dir = temp_dir.join(".agents/skills/demo");
+        std::fs::create_dir_all(&skill_dir).unwrap();
+        std::fs::write(skill_dir.join("SKILL.md"), "# PreCommit\n").unwrap();
+        let tracker = create_test_tracker(&temp_dir);
+        let entry = InstalledSkill {
+            skill_id: "owner/repo:demo".to_string(),
+            name: "demo".to_string(),
+            version: "1.0.0".to_string(),
+            source: "owner/repo".to_string(),
+            commit_sha: "abc1234".to_string(),
+            license: "Apache-2.0".to_string(),
+            installation_path: ".agents/skills/demo".to_string(),
+            target_agent: "antigravity".to_string(),
+            content_hash: compute_directory_sha256(&skill_dir).unwrap(),
+            trust_status: "APPROVED".to_string(),
+            installed_at: Utc::now(),
+            last_verification: Utc::now(),
+            last_tx_id: None,
+        };
+        tracker.record_installation(entry.clone(), false).unwrap();
+
+        assert!(tracker
+            .uninstall_skill_with_hooks(
+                "owner/repo:demo",
+                TestUninstallHooks {
+                    fail_after_backup_crash: true,
+                    ..Default::default()
+                },
+            )
+            .is_err());
+        assert!(tracker.tx_intent_path().exists());
+        assert!(!skill_dir.exists());
+
+        tracker.recover().unwrap();
+        tracker.recover().unwrap();
+        assert!(!tracker.tx_intent_path().exists());
+        assert!(skill_dir.join("SKILL.md").is_file());
+        assert_eq!(tracker.list_skills().unwrap().len(), 1);
+        let _ = std::fs::remove_dir_all(&temp_dir);
+
+        // 2. Post-commit crash: ledger removed, backup still present -> recover() finishes cleanup
+        let temp_dir2 = std::env::temp_dir().join(format!(
+            "test_uninstall_crash_post_{}",
+            uuid::Uuid::new_v4()
+        ));
+        let skill_dir2 = temp_dir2.join(".agents/skills/demo");
+        std::fs::create_dir_all(&skill_dir2).unwrap();
+        std::fs::write(skill_dir2.join("SKILL.md"), "# PostCommit\n").unwrap();
+        let tracker2 = create_test_tracker(&temp_dir2);
+        tracker2.record_installation(entry, false).unwrap();
+
+        assert!(tracker2
+            .uninstall_skill_with_hooks(
+                "owner/repo:demo",
+                TestUninstallHooks {
+                    fail_after_commit_crash: true,
+                    ..Default::default()
+                },
+            )
+            .is_err());
+        assert!(tracker2.tx_intent_path().exists());
+        assert!(tracker2.list_skills().unwrap().is_empty());
+
+        tracker2.recover().unwrap();
+        tracker2.recover().unwrap();
+        assert!(!tracker2.tx_intent_path().exists());
+        assert!(!skill_dir2.exists());
+        assert!(tracker2.list_skills().unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(&temp_dir2);
+    }
+
+    #[test]
+    fn test_uninstall_skill_concurrent_removal_only_one_succeeds() {
+        let temp_dir = std::env::temp_dir().join(format!(
+            "test_uninstall_concurrent_{}",
+            uuid::Uuid::new_v4()
+        ));
+        let skill_dir = temp_dir.join(".agents/skills/demo");
+        std::fs::create_dir_all(&skill_dir).unwrap();
+        std::fs::write(skill_dir.join("SKILL.md"), "# Concurrent\n").unwrap();
+        let tracker = create_test_tracker(&temp_dir);
+        let entry = InstalledSkill {
+            skill_id: "owner/repo:demo".to_string(),
+            name: "demo".to_string(),
+            version: "1.0.0".to_string(),
+            source: "owner/repo".to_string(),
+            commit_sha: "abc1234".to_string(),
+            license: "Apache-2.0".to_string(),
+            installation_path: ".agents/skills/demo".to_string(),
+            target_agent: "antigravity".to_string(),
+            content_hash: compute_directory_sha256(&skill_dir).unwrap(),
+            trust_status: "APPROVED".to_string(),
+            installed_at: Utc::now(),
+            last_verification: Utc::now(),
+            last_tx_id: None,
+        };
+        tracker.record_installation(entry, false).unwrap();
+
+        let dir_a = temp_dir.clone();
+        let dir_b = temp_dir.clone();
+        let h1 = std::thread::spawn(move || {
+            create_test_tracker(&dir_a)
+                .uninstall_skill("owner/repo:demo")
+                .is_ok()
+        });
+        let h2 = std::thread::spawn(move || {
+            create_test_tracker(&dir_b)
+                .uninstall_skill("owner/repo:demo")
+                .is_ok()
+        });
+        let ok1 = h1.join().unwrap();
+        let ok2 = h2.join().unwrap();
+        assert_ne!(ok1, ok2, "exactly one concurrent removal should succeed");
+        assert!(!skill_dir.exists());
+        assert!(tracker.list_skills().unwrap().is_empty());
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_uninstall_skill_permission_denied_preserves_ledger_and_dir() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let temp_dir =
+            std::env::temp_dir().join(format!("test_uninstall_perm_{}", uuid::Uuid::new_v4()));
+        let skills_base = temp_dir.join(".agents/skills");
+        let skill_dir = skills_base.join("demo");
+        std::fs::create_dir_all(&skill_dir).unwrap();
+        std::fs::write(skill_dir.join("SKILL.md"), "# Perm\n").unwrap();
+
+        let tracker = create_test_tracker(&temp_dir);
+        let entry = InstalledSkill {
+            skill_id: "owner/repo:demo".to_string(),
+            name: "demo".to_string(),
+            version: "1.0.0".to_string(),
+            source: "owner/repo".to_string(),
+            commit_sha: "abc1234".to_string(),
+            license: "Apache-2.0".to_string(),
+            installation_path: ".agents/skills/demo".to_string(),
+            target_agent: "antigravity".to_string(),
+            content_hash: compute_directory_sha256(&skill_dir).unwrap(),
+            trust_status: "APPROVED".to_string(),
+            installed_at: Utc::now(),
+            last_verification: Utc::now(),
+            last_tx_id: None,
+        };
+        tracker.record_installation(entry, false).unwrap();
+
+        std::fs::set_permissions(&skills_base, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let res = tracker.uninstall_skill("owner/repo:demo");
+        std::fs::set_permissions(&skills_base, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        assert!(res.is_err());
+        assert_eq!(tracker.list_skills().unwrap().len(), 1);
+        assert!(skill_dir.join("SKILL.md").is_file());
+        assert!(!tracker.tx_intent_path().exists());
 
         let _ = std::fs::remove_dir_all(&temp_dir);
     }

@@ -8,7 +8,7 @@ use skill_registry::{
     compute_directory_sha256, CatalogFilter, CatalogueStore, IndexBuilder, SkillMetadata,
 };
 use skill_security::SecurityAssessment;
-use std::io::{IsTerminal, Write};
+use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use std::process;
 
@@ -250,22 +250,57 @@ impl TermStyle {
 
 fn resolve_skill_dir_on_disk(root_dir: &Path, candidate: &str) -> Option<PathBuf> {
     let trimmed = candidate.trim();
-    if trimmed.is_empty() {
+    if trimmed.is_empty() || trimmed.contains('\0') || trimmed.chars().any(|c| c.is_control()) {
         return None;
     }
     let p = Path::new(trimmed);
-    let joined = if p.is_absolute() {
-        p.to_path_buf()
-    } else {
-        root_dir.join(p)
-    };
-    if joined.is_dir() && joined.join("SKILL.md").is_file() {
-        Some(joined)
-    } else if joined.is_file() && joined.file_name().and_then(|n| n.to_str()) == Some("SKILL.md") {
-        joined.parent().map(|parent| parent.to_path_buf())
+    if p.is_absolute() {
+        return None;
+    }
+    if p.components().any(|c| {
+        matches!(
+            c,
+            std::path::Component::ParentDir
+                | std::path::Component::Prefix(_)
+                | std::path::Component::RootDir
+        )
+    }) {
+        return None;
+    }
+    let canon_root = std::fs::canonicalize(root_dir).ok()?;
+    let joined = root_dir.join(p);
+    let canon_joined = std::fs::canonicalize(&joined).ok()?;
+    if !canon_joined.starts_with(&canon_root) {
+        return None;
+    }
+    if canon_joined.is_dir() && canon_joined.join("SKILL.md").is_file() {
+        Some(canon_joined)
+    } else if canon_joined.is_file()
+        && canon_joined.file_name().and_then(|n| n.to_str()) == Some("SKILL.md")
+    {
+        canon_joined.parent().map(|parent| parent.to_path_buf())
     } else {
         None
     }
+}
+
+fn confirm_removal_with<R: std::io::BufRead, W: std::io::Write>(
+    skill_id: &str,
+    installation_path: &str,
+    reader: &mut R,
+    writer: &mut W,
+) -> Result<bool, String> {
+    write!(
+        writer,
+        "Remove installed skill '{}' ({})? [y/N]: ",
+        skill_id, installation_path
+    )
+    .map_err(|e| e.to_string())?;
+    writer.flush().map_err(|e| e.to_string())?;
+    let mut input = String::new();
+    reader.read_line(&mut input).map_err(|e| e.to_string())?;
+    let ans = input.trim().to_ascii_lowercase();
+    Ok(ans == "y" || ans == "yes")
 }
 
 fn print_json<T: Serialize>(value: &T) -> Result<(), String> {
@@ -1046,8 +1081,6 @@ async fn main() {
                     )
                 })?;
 
-            let target_path = root_dir.join(&installed.installation_path);
-
             #[derive(Serialize)]
             struct RemoveSkillOut {
                 status: String,
@@ -1080,17 +1113,16 @@ async fn main() {
 
             if !yes {
                 if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
-                    print!(
-                        "Remove installed skill '{}' ({})? [y/N]: ",
-                        installed.skill_id, installed.installation_path
-                    );
-                    std::io::stdout().flush().map_err(|e| e.to_string())?;
-                    let mut input = String::new();
-                    std::io::stdin()
-                        .read_line(&mut input)
-                        .map_err(|e| e.to_string())?;
-                    let ans = input.trim().to_ascii_lowercase();
-                    if ans != "y" && ans != "yes" {
+                    let stdin = std::io::stdin();
+                    let mut reader = stdin.lock();
+                    let mut stdout = std::io::stdout();
+                    let confirmed = confirm_removal_with(
+                        &installed.skill_id,
+                        &installed.installation_path,
+                        &mut reader,
+                        &mut stdout,
+                    )?;
+                    if !confirmed {
                         return Err("Removal cancelled by user.".to_string());
                     }
                 } else {
@@ -1101,42 +1133,17 @@ async fn main() {
                 }
             }
 
-            let removed_entry = tracker
-                .remove_skill(&installed.skill_id)
+            let report = tracker
+                .uninstall_skill(&installed.skill_id)
                 .map_err(|e| e.to_string())?;
-            let removed_from_ledger = removed_entry.is_some();
-
-            let mut removed_from_disk = false;
-            if std::fs::symlink_metadata(&target_path).is_ok() {
-                let canon_root = std::fs::canonicalize(&root_dir).map_err(|e| e.to_string())?;
-                if target_path.is_dir() {
-                    let canon_target =
-                        std::fs::canonicalize(&target_path).map_err(|e| e.to_string())?;
-                    if canon_target.starts_with(&canon_root) && canon_target != canon_root {
-                        std::fs::remove_dir_all(&canon_target).map_err(|e| e.to_string())?;
-                        removed_from_disk = true;
-                    } else {
-                        return Err(format!(
-                            "Refusing to remove path outside workspace root: {}",
-                            canon_target.display()
-                        ));
-                    }
-                } else if let Some(parent) = target_path.parent() {
-                    let canon_parent = std::fs::canonicalize(parent).map_err(|e| e.to_string())?;
-                    if canon_parent.starts_with(&canon_root) {
-                        std::fs::remove_file(&target_path).map_err(|e| e.to_string())?;
-                        removed_from_disk = true;
-                    }
-                }
-            }
 
             let out = RemoveSkillOut {
                 status: "REMOVED".to_string(),
-                skill_id: installed.skill_id,
-                name: installed.name,
-                installation_path: installed.installation_path,
-                removed_from_ledger,
-                removed_from_disk,
+                skill_id: report.removed_skill.skill_id,
+                name: report.removed_skill.name,
+                installation_path: report.removed_skill.installation_path,
+                removed_from_ledger: report.removed_from_ledger,
+                removed_from_disk: report.removed_from_disk,
             };
             if cli.json {
                 print_json(&out)
@@ -1211,10 +1218,24 @@ async fn main() {
 
             let tracker = InstalledTracker::new(&root_dir);
             let pending_tx_present = std::fs::symlink_metadata(tracker.tx_intent_path()).is_ok();
-            let (verification_report, lifecycle_error) = match tracker.verify_skills() {
-                Ok(r) => (Some(r), None),
-                Err(e) => (None, Some(e.to_string())),
-            };
+            let (verification_report, lifecycle_error) =
+                if !tracker.ledger_path().exists() && !pending_tx_present {
+                    (
+                        Some(skill_lifecycle::VerificationReport {
+                            total: 0,
+                            intact: 0,
+                            modified: 0,
+                            missing: 0,
+                            details: Vec::new(),
+                        }),
+                        None,
+                    )
+                } else {
+                    match tracker.verify_skills() {
+                        Ok(r) => (Some(r), None),
+                        Err(e) => (None, Some(e.to_string())),
+                    }
+                };
 
             let model_dir = ModelManager::default_model_dir(&root_dir);
             let (model_verified, model_error) = match ModelManager::verify_model(&model_dir) {
@@ -1342,5 +1363,61 @@ async fn main() {
     if let Err(e) = result {
         eprintln!("Error: {}", e);
         process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+
+    #[test]
+    fn test_interactive_confirmation_accepts_y_and_rejects_n_or_empty() {
+        let mut out = Vec::new();
+        let mut yes_in = Cursor::new(b"y\n");
+        assert!(confirm_removal_with("s1", ".agents/skills/s1", &mut yes_in, &mut out).unwrap());
+
+        let mut yes_full = Cursor::new(b"YES\n");
+        assert!(confirm_removal_with("s1", ".agents/skills/s1", &mut yes_full, &mut out).unwrap());
+
+        let mut no_in = Cursor::new(b"n\n");
+        assert!(!confirm_removal_with("s1", ".agents/skills/s1", &mut no_in, &mut out).unwrap());
+
+        let mut empty_in = Cursor::new(b"\n");
+        assert!(!confirm_removal_with("s1", ".agents/skills/s1", &mut empty_in, &mut out).unwrap());
+    }
+
+    #[test]
+    fn test_resolve_skill_dir_on_disk_rejects_external_and_traversal_paths() {
+        let root = std::env::temp_dir().join(format!("cli_path_guard_{}", uuid::Uuid::new_v4()));
+        let inside = root.join("skills/community/demo");
+        let outside = root
+            .parent()
+            .unwrap()
+            .join(format!("outside_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&inside).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(inside.join("SKILL.md"), "# Demo\n").unwrap();
+        std::fs::write(outside.join("SKILL.md"), "# Outside\n").unwrap();
+
+        assert!(resolve_skill_dir_on_disk(&root, "skills/community/demo").is_some());
+        assert!(resolve_skill_dir_on_disk(&root, outside.to_str().unwrap()).is_none());
+        assert!(resolve_skill_dir_on_disk(&root, "../outside").is_none());
+        assert!(resolve_skill_dir_on_disk(&root, "skills/../../outside").is_none());
+        assert!(resolve_skill_dir_on_disk(&root, "skills/\0bad").is_none());
+
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&outside);
+    }
+
+    #[test]
+    fn test_term_style_plain_vs_colored() {
+        let plain = TermStyle { color: false };
+        assert_eq!(plain.ok("OK"), "OK");
+        assert_eq!(plain.heading("H"), "H");
+
+        let colored = TermStyle { color: true };
+        assert!(colored.ok("OK").contains("\x1b[1;32m"));
+        assert!(colored.heading("H").contains("\x1b[1;36m"));
     }
 }
