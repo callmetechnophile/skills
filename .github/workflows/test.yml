@@ -171,3 +171,7 @@ jobs:
             trap 'sudo ip netns del sr_offline_ci || true' EXIT
             sudo ip netns exec sr_offline_ci sudo -u "$USER" env HOME="$HOME" PATH="$PATH" bash -c "if curl -s --max-time 2 https://huggingface.co >/dev/null 2>&1; then echo 'ERROR: network not isolated'; exit 1; fi; $RUN_CMD"
           fi
+
+      - name: Run V0.6 Full-Corpus Offline ONNX Confidence & Abstention Evaluation
+        run: |
+          cargo bench -p router-core --features onnx --bench v06_confidence_eval -- --enforce-onnx --json-out target/v06-confidence-eval-onnx.json

@@ -82,6 +82,16 @@ impl ConfidenceConfig {
     }
 }
 
+/// Response returned by [`RetrievalBackend::search`], including calibrated abstention metadata.
+///
+/// ## Candidate-Level Abstention Policy
+/// 1. Candidates are sorted deterministically by `relevance_score` descending (`skill.id` ascending).
+/// 2. `top_confidence` is the `confidence_score` of the rank-1 candidate (`ranked[0]`), or `0.0` if empty.
+/// 3. If `top_confidence < ConfidenceConfig::default().abstention_threshold` (`0.42`), the backend
+///    **abstains** (`abstained = true`, `ranked` is cleared, `abstention_reason = Some(...)`), even if
+///    a lower-ranked candidate has `confidence_score >= 0.42`.
+/// 4. If `abstained == false`, any tail candidates with `confidence_score < abstention_threshold` are
+///    filtered out before `truncate(limit)`, preserving deterministic ordering.
 #[derive(Debug, Clone)]
 pub struct RetrievalResponse {
     pub ranked: Vec<RankedSkill>,
@@ -370,12 +380,8 @@ impl<'a> RetrievalBackend for HybridRetrievalBackend<'a> {
                 .unwrap_or(std::cmp::Ordering::Equal)
                 .then_with(|| a.skill.id.cmp(&b.skill.id))
         });
-        ranked.truncate(limit);
 
-        let top_confidence = ranked
-            .iter()
-            .map(|r| r.confidence_score)
-            .fold(0.0_f32, f32::max);
+        let top_confidence = ranked.first().map(|r| r.confidence_score).unwrap_or(0.0);
         let confidence_band = cfg.band_for(top_confidence);
 
         let (abstained, abstention_reason) = if ranked.is_empty() {
@@ -423,6 +429,9 @@ impl<'a> RetrievalBackend for HybridRetrievalBackend<'a> {
 
         if abstained {
             ranked.clear();
+        } else {
+            ranked.retain(|r| r.confidence_score >= cfg.abstention_threshold);
+            ranked.truncate(limit);
         }
 
         Ok(RetrievalResponse {
@@ -960,5 +969,87 @@ mod tests {
             .unwrap();
         assert!(neg.abstained);
         assert!(neg.abstention_reason.is_some());
+    }
+
+    #[test]
+    fn test_v06_15_low_confidence_top1_abstains_even_when_lower_candidate_exceeds_threshold() {
+        // Highest-relevance candidate (s_top) has verified=true, compat=1.0, and norm_bm25=1.0
+        // (matching 1 of 4 query terms), giving relevance_score=1.0 in LexicalOnly while
+        // confidence_score < 0.42. A lower-ranked candidate (s_lower) has higher confidence (>= 0.42)
+        // via a stronger semantic/lexical profile in HybridLexicalAndNeural.
+        // Under the candidate-level abstention policy, rank-1 failing (< 0.42) must abstain
+        // and must NOT return s_top or silently promote s_lower.
+        let mut s_top = make_skill(
+            "a-top",
+            "Alpha",
+            "Generic alpha helper for single token match",
+            true,
+        );
+        s_top.supported_agents = Some(vec!["antigravity".to_string()]);
+        let mut s_lower = make_skill(
+            "b-lower",
+            "Beta",
+            "Unrelated description without query tokens",
+            false,
+        );
+        s_lower.supported_agents = Some(vec!["codex".to_string()]); // compat = 0.1
+
+        let mut cache = HashMap::new();
+        // s_top: raw_sem = 0.35, norm_bm25 = 1.0 -> relevance = 0.35 + 0.35*0.35 = 0.4725 -> score = 0.65*0.4725 + 0.15 + 0.20 = 0.6571
+        // abs_conf(s_top) = 0.35 + 0.15 * abs_lex * 0.65 < 0.42
+        cache.insert("a-top".to_string(), vec![0.35, 0.9367, 0.0]);
+        // s_lower: raw_sem = 0.45, norm_bm25 = 0.0 -> relevance = 0.35*0.45 = 0.1575 -> score = 0.65*0.1575 + 0.05 + 0.02 = 0.1724
+        // abs_conf(s_lower) = 0.45 >= 0.42
+        cache.insert("b-lower".to_string(), vec![0.45, 0.8930, 0.0]);
+
+        let backend = HybridRetrievalBackend {
+            mode: RetrievalMode::HybridLexicalAndNeural {
+                neural_weight: 0.35,
+            },
+            neural_provider: Some(&MockNeuralProvider),
+        };
+        let res = backend
+            .search(
+                "alpha beta gamma delta epsilon",
+                &[s_top, s_lower],
+                &cache,
+                "antigravity",
+                5,
+            )
+            .unwrap();
+        assert!(res.abstained, "must abstain when rank-1 confidence < 0.42");
+        assert!(res.ranked.is_empty());
+        assert!(res.top_confidence < 0.42);
+        assert_eq!(res.confidence_band, ConfidenceBand::Low);
+        assert!(res.abstention_reason.is_some());
+    }
+
+    #[test]
+    fn test_v06_16_tail_low_confidence_candidates_filtered_when_top1_passes() {
+        let s1 = make_skill("s1", "Postgres", "Postgres query optimization", true);
+        let s2 = make_skill("s2", "Unrelated", "Graphics shader", true);
+        let mut cache = HashMap::new();
+        cache.insert("s1".to_string(), vec![0.85, 0.526, 0.0]);
+        cache.insert("s2".to_string(), vec![0.15, 0.988, 0.0]);
+
+        let backend = HybridRetrievalBackend {
+            mode: RetrievalMode::HybridCalibrated {
+                neural_weight: 0.65,
+            },
+            neural_provider: Some(&MockNeuralProvider),
+        };
+        let res = backend
+            .search(
+                "postgres query optimization",
+                &[s1, s2],
+                &cache,
+                "antigravity",
+                5,
+            )
+            .unwrap();
+        assert!(!res.abstained);
+        assert_eq!(res.ranked.len(), 1);
+        assert_eq!(res.ranked[0].skill.id, "s1");
+        assert!(res.ranked.iter().all(|r| r.confidence_score >= 0.42));
     }
 }
