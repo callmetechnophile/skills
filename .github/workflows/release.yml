@@ -109,8 +109,9 @@ jobs:
           cp "target/${{ matrix.target }}/release/${{ matrix.bin }}" "dist/${PKG_NAME}/"
           cp LICENSE README.md ARCHITECTURE.md CHANGELOG.md "dist/${PKG_NAME}/"
           tar -C dist -czf "dist/${PKG_NAME}.tar.gz" "${PKG_NAME}"
-          tar -tzf "dist/${PKG_NAME}.tar.gz" | grep -q "${PKG_NAME}/${{ matrix.bin }}"
-          tar -tvzf "dist/${PKG_NAME}.tar.gz" | grep "${PKG_NAME}/${{ matrix.bin }}" | grep -qE '^-rwx|^-r.x'
+          ARCHIVE_LIST="$(tar -tvzf "dist/${PKG_NAME}.tar.gz")"
+          grep -qF "${PKG_NAME}/${{ matrix.bin }}" <<<"${ARCHIVE_LIST}"
+          grep -E "(^|[[:space:]])${PKG_NAME}/${{ matrix.bin }}$" <<<"${ARCHIVE_LIST}" | grep -qE '^-rwx|^-r.x'
           rm -rf "dist/${PKG_NAME}"
 
       - name: Package Archive (Windows)

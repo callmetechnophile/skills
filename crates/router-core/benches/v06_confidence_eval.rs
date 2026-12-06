@@ -215,13 +215,13 @@ fn load_onnx_embeddings(
             .embed_batch(&text_refs)
             .map_err(|e| format!("embed_batch: {}", e))?;
         let mut records = Vec::with_capacity(vecs.len());
-        for (skill, vec) in chunk.iter().zip(vecs) {
+        for ((skill, text), vec) in chunk.iter().zip(&texts).zip(vecs) {
             records.push(StoredEmbedding {
                 skill_id: skill.id.clone(),
                 model_id: provider.model_id().to_string(),
                 dims,
                 vector: vec,
-                content_sha256: String::new(),
+                content_sha256: skill_registry::compute_sha256(text),
             });
         }
         store
