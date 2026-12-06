@@ -241,6 +241,17 @@ class AnnotationPipelineTests(unittest.TestCase):
                     ra, rb, PKG_DIR, self.source_dataset, t / "out", out_dataset=out_ds, synthetic_fixture=True
                 )
             self.assertFalse(out_ds.exists())
+            # Mismatched submission_sha256 must fail closed on verified export
+            bad_ind = t / "bad_sha_ind.json"
+            self._write_verified_ind(bad_ind, "rev_a", "0" * 64, "rev_b", "1" * 64)
+            with self.assertRaises(ValueError):
+                score_annotations.validate_independence_record(
+                    bad_ind,
+                    "rev_a",
+                    "rev_b",
+                    require_verified=True,
+                    expected_shas={"rev_a": "a" * 64, "rev_b": "b" * 64},
+                )
 
     # 21-28 & 31. Adjudication coverage, timestamps, rationale, adjudicator, and 96-query export
     def test_21_to_28_and_31_adjudication_and_export(self) -> None:
