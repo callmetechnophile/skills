@@ -36,11 +36,11 @@ When receiving any software engineering task:
 
 ## CLI Subcommands (`skill-router`)
 
-All 14 subcommands implemented in `crates/router-cli/src/main.rs`:
-- Triage & Routing: `sort`, `route` (default positional command), `find`
+Skill Router is a **strictly CLI-only architecture** (no GUI or web dashboard; `OPT-03` TUI remains deferred). All 18 subcommands implemented in `crates/router-cli/src/main.rs` (with `IsTerminal` + `NO_COLOR` TTY/plain-pipe handling and `--json` output):
+- Triage & Routing: `sort`, `route` (default positional command), `find`, `inspect`
 - Catalogue & Search: `sync-catalog`, `index`, `search`, `catalog-stats`
 - Local ONNX Models: `model-info`, `model-verify`, `model-install`
-- Skill Lifecycle: `install-skill`, `list-skills`, `verify-skills`, `check-updates` (deprecated alias: `update-skills`)
+- Skill Lifecycle & Diagnostics: `install-skill`, `remove-skill` (alias `uninstall-skill`), `list-skills`, `verify-skills`, `recover`, `check-updates` (deprecated alias: `update-skills`), `doctor`
 
 ## Feature Implementation Status Matrix
 
@@ -57,7 +57,7 @@ All 14 subcommands implemented in `crates/router-cli/src/main.rs`:
 | Activation Planning & Verification | **Implemented** | Verifies loaded instruction and installed directory SHA-256 hashes |
 | Single-Agent Orchestration (Mode A) | **Implemented** | Step-by-step progressive loading |
 | Sequential Fallback (Mode C) | **Implemented** | Linearized DAG scheduling when subagents are unavailable |
-| Installed Skill Lifecycle Ledger | **Implemented** | `.installed-skills.json`, cross-process `fd-lock` (`<ledger>.lock`), `.skill-router-tx.json` crash recovery, dangling-symlink-safe rollback, `verify-skills`, `check-updates` |
+| Installed Skill Lifecycle Ledger | **Implemented** | `.installed-skills.json`, cross-process `fd-lock` (`<ledger>.lock`), `.skill-router-tx.json` crash recovery (`recover`), dangling-symlink-safe rollback, `remove-skill`, `verify-skills`, `check-updates`, `doctor` |
 | Parallel Subagent Execution (Mode B) | **Externally Managed** | Planned by DAG; live spawning requires host agent runtime bridge |
 | Optional `ratatui` TUI (`OPT-03`) | **Deferred** | CLI + `--json` output only |
 | Automatic Arbitrary Script Execution | **Not Supported** | Intentionally disabled for security |

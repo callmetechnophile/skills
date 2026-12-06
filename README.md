@@ -18,7 +18,7 @@
 
 ## 2. Engineering Overview
 
-Skill Router operates as a single compiled native binary (`skill-router`) backed by 13 modular Rust crates:
+Skill Router is a **strictly CLI-first product** (no GUI, Electron/Tauri shell, or web dashboard; `OPT-03` optional `ratatui` TUI remains deferred/unimplemented). It operates as a single compiled native binary (`skill-router`) backed by 13 modular Rust crates:
 
 - **Implemented:**
   - Task normalization, complexity scoring, and component-bounded work-package decomposition (`sort`, `route`).
@@ -121,7 +121,28 @@ cargo build --release -p router-cli --features onnx
 
 ---
 
-## 6. Build from Source
+## 6. Installation, Quick Start & Build from Source
+
+### Quick Start (Cargo Install)
+```bash
+cargo install --git https://github.com/callmetechnophile/skills.git --package router-cli
+skill-router --version
+skill-router --help
+skill-router doctor
+skill-router sort "Optimize Postgres query latency" --json
+```
+*(On Windows without Visual Studio C++ Build Tools `link.exe`, pass `+stable-x86_64-pc-windows-gnu` to `cargo`. `crates.io` publication is not yet active; see [INSTALLATION_AND_RELEASE_GUIDE.md](docs/release/v0.5/INSTALLATION_AND_RELEASE_GUIDE.md).)*
+
+### Upgrade & Uninstall
+```bash
+# Upgrade CLI binary to latest main
+cargo install --git https://github.com/callmetechnophile/skills.git --package router-cli --force
+
+# Uninstall CLI binary only (preserves .agents/skills/, .installed-skills.json, .skill-router/, and catalog/)
+cargo uninstall router-cli
+```
+
+### Build from Source
 
 ```bash
 git clone https://github.com/callmetechnophile/skills.git
@@ -149,18 +170,20 @@ For detailed installation, Windows toolchain, ONNX staging, upgrade/rollback, an
 
 Inspect all options via `cargo run -p router-cli -- --help` (or `skill-router --help`).
 
-### Global Options
+### Global Options & Terminal Output
 - `--root <ROOT>`: Workspace root directory (default: `.`)
-- `--json`: Emit machine-readable JSON
+- `--json`: Emit machine-readable JSON (disables ANSI colors)
 - `--workflow <WORKFLOW>`: `auto`, `single`, or `multi` (default: `auto`)
 - `--agent <AGENT>`: Target agent runtime (default: `antigravity`)
 - `--no-network`: Disable remote network requests
 - `-h, --help`, `-V, --version`
+- **TTY & Color Behavior (`IsTerminal` + `NO_COLOR`):** Interactive terminals receive clean ANSI-colored headings/status labels; piped/redirected output, `--json`, and runs with `NO_COLOR` set emit plain uncolored text.
 
-### Available Subcommands
+### Available Subcommands (18)
 - `sort`: Execute mandatory sort-the-issue triage
 - `route`: Route task through triage, ranking, security, and activation planning (also default when positional `TASK_WORDS` are passed)
 - `find`: Find and rank skills across local and remote registries
+- `inspect <SKILL_ID>`: Inspect a skill across local, installed, and SQLite (`--db`) catalogues, running `TrustScanner` and canonical directory SHA-256 verification if present on disk (exits non-zero if missing)
 - `sync-catalog`: Synchronize skills directory catalog
 - `index`: Index local and JSON skills into SQLite FTS5 catalogue (`--rebuild`)
 - `search`: Search SQLite FTS5 catalogue with bounded hybrid/neural reranking (`--ngram`, `--neural`)
@@ -169,9 +192,12 @@ Inspect all options via `cargo run -p router-cli -- --help` (or `skill-router --
 - `model-verify`: Verify local ONNX model manifest and SHA-256 checksum
 - `model-install`: Install local ONNX model and vocab after SHA-256 verification
 - `install-skill`: Install skill from upstream repository (**dry-run by default** unless `--execute` is passed)
+- `remove-skill --skill <ID> [--dry-run | --yes]` (alias `uninstall-skill`): Transactionally remove an installed skill from `.installed-skills.json` and its validated workspace subdirectory via `skill-lifecycle` (`fd-lock`, `.skill-router-tx.json` staging/rollback, symlink boundary checks; prompts `[y/N]` on interactive TTYs and requires `--yes` or `--dry-run` in non-interactive mode)
 - `list-skills`: List installed skills from `.installed-skills.json`
 - `verify-skills`: Verify cryptographic integrity of installed skills
+- `recover`: Run `.skill-router-tx.json` lifecycle crash recovery explicitly and report before/after journal status
 - `check-updates` (alias `update-skills`): Read-only upstream update check
+- `doctor`: Run non-destructive workspace, catalogue, lifecycle, and ONNX runtime diagnostics
 
 ### Minimal End-to-End Example
 ```bash
@@ -189,11 +215,13 @@ cargo run -q -p router-cli -- find "postgres" --limit 5 --json
 
 ## 8. Configuration and Data Management
 
+- **CLI Executable:** `skill-router` (installed via `cargo install` into `~/.cargo/bin/` or built under `target/release/`).
 - **Skill Catalogue Directories:** `skills/community/<skill-id>/SKILL.md` and `skills/core/<skill-id>/SKILL.md` (`3,241` tracked skills).
 - **Authoritative Skill Discovery Index:** [router.md](router.md) (`3,241` indexed skills; regenerated via `node scripts/router-index.mjs --generate` and validated via `npm run verify:router`).
-- **JSON & SQLite Catalogue:** `catalog/skillsdirectory-index.json` and `catalog/skills.db` (SQLite WAL + FTS5 + `skill_embeddings`).
+- **SQLite Database & Runtime Cache:** `catalog/skills.db` (SQLite WAL + FTS5 + cached `skill_embeddings`) and `catalog/skillsdirectory-index.json`.
+- **ONNX Model Directory (Optional):** `.skill-router/models/<model-id>/` (or `SKILL_ROUTER_MODEL_DIR`), populated only via explicit `model-install` with SHA-256 verification.
 - **Installed Skills & Transaction State:** `.agents/skills/<skill>/`, `.installed-skills.json` (ledger), `<ledger>.lock` (advisory lock), and `.skill-router-tx.json` (crash-recovery intent).
-- **Environment Variables:**
+- **User Configuration (Environment Variables):**
   - `ORT_DYLIB_PATH`: Path to ONNX Runtime shared library (`ort` `load-dynamic`).
   - `SKILL_ROUTER_MODEL_DIR`: Override local ONNX model storage directory.
   - `SKILL_ROUTER_LOCK_TIMEOUT_MS`: Override advisory lock acquisition timeout (default `10000 ms`).
@@ -234,6 +262,7 @@ Measured on Windows 11 (`AMD Ryzen 7 250`, `23.31 GB RAM`, `rustc 1.100.0`, `onn
 - **Explicit Boundaries (Not Claimed):**
   - Advisory locks apply to `InstalledTracker` callers; external tools modifying `.agents/skills/` directly bypass coordination.
   - `sync_parent_dir` runs on Unix (`#[cfg(unix)]`) and is a no-op on Windows. Full hardware power-loss atomicity across arbitrary directory renames and JSON ledger files is not claimed.
+  - `V0.5-AC-08` independent multi-reviewer annotation remains `NOT VERIFIED — DEFERRED`, and [Issue #8](https://github.com/callmetechnophile/skills/issues/8) (V0.6 retrieval confidence calibration) remains open.
 
 ---
 
