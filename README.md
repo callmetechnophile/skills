@@ -262,7 +262,7 @@ Measured on Windows 11 (`AMD Ryzen 7 250`, `23.31 GB RAM`, `rustc 1.100.0`, `onn
 - **Explicit Boundaries (Not Claimed):**
   - Advisory locks apply to `InstalledTracker` callers; external tools modifying `.agents/skills/` directly bypass coordination.
   - `sync_parent_dir` runs on Unix (`#[cfg(unix)]`) and is a no-op on Windows. Full hardware power-loss atomicity across arbitrary directory renames and JSON ledger files is not claimed.
-  - Residual filesystem-boundary hardening is tracked in [Issue #14](https://github.com/callmetechnophile/skills/issues/14) (uninstall backup-parent symlink traversal) and [Issue #15](https://github.com/callmetechnophile/skills/issues/15) (`SKILL.md` symlink boundary checks in `inspect` and `remove-skill --dry-run`).
+  - `V0.5-AC-08` independent multi-reviewer annotation remains `NOT VERIFIED — DEFERRED`, and [Issue #8](https://github.com/callmetechnophile/skills/issues/8) (V0.6 retrieval confidence calibration) remains open.
 
 ---
 

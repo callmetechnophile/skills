@@ -248,6 +248,30 @@ impl TermStyle {
     }
 }
 
+fn validate_skill_md_within_root(root_dir: &Path, skill_md: &Path) -> Option<PathBuf> {
+    let canon_root = std::fs::canonicalize(root_dir).ok()?;
+    let meta = std::fs::symlink_metadata(skill_md).ok()?;
+    if meta.file_type().is_symlink() {
+        // Dangling symlinks fail canonicalize() with NotFound and return None;
+        // live symlinks resolving outside canon_root are rejected.
+        let canon_md = std::fs::canonicalize(skill_md).ok()?;
+        if canon_md.starts_with(&canon_root) && canon_md.is_file() {
+            Some(canon_md)
+        } else {
+            None
+        }
+    } else if meta.file_type().is_file() {
+        let canon_md = std::fs::canonicalize(skill_md).ok()?;
+        if canon_md.starts_with(&canon_root) {
+            Some(canon_md)
+        } else {
+            None
+        }
+    } else {
+        None
+    }
+}
+
 fn resolve_skill_dir_on_disk(root_dir: &Path, candidate: &str) -> Option<PathBuf> {
     let trimmed = candidate.trim();
     if trimmed.is_empty() || trimmed.contains('\0') || trimmed.chars().any(|c| c.is_control()) {
@@ -268,15 +292,28 @@ fn resolve_skill_dir_on_disk(root_dir: &Path, candidate: &str) -> Option<PathBuf
         return None;
     }
     let canon_root = std::fs::canonicalize(root_dir).ok()?;
+    let mut cursor = root_dir.to_path_buf();
+    for comp in p.components() {
+        cursor.push(comp);
+        if std::fs::symlink_metadata(&cursor).is_ok() {
+            let canon_anc = std::fs::canonicalize(&cursor).ok()?;
+            if !canon_anc.starts_with(&canon_root) {
+                return None;
+            }
+        }
+    }
     let joined = root_dir.join(p);
     let canon_joined = std::fs::canonicalize(&joined).ok()?;
     if !canon_joined.starts_with(&canon_root) {
         return None;
     }
-    if canon_joined.is_dir() && canon_joined.join("SKILL.md").is_file() {
+    if canon_joined.is_dir()
+        && validate_skill_md_within_root(root_dir, &canon_joined.join("SKILL.md")).is_some()
+    {
         Some(canon_joined)
     } else if canon_joined.is_file()
         && canon_joined.file_name().and_then(|n| n.to_str()) == Some("SKILL.md")
+        && validate_skill_md_within_root(root_dir, &joined).is_some()
     {
         canon_joined.parent().map(|parent| parent.to_path_buf())
     } else {
@@ -972,8 +1009,10 @@ async fn main() {
 
             if let Some(ref dir) = skill_dir {
                 directory_sha256 = Some(compute_directory_sha256(dir).map_err(|e| e.to_string())?);
-                let skill_md = dir.join("SKILL.md");
-                if skill_md.is_file() {
+                let skill_md_candidate = dir.join("SKILL.md");
+                if let Some(skill_md) =
+                    validate_skill_md_within_root(&root_dir, &skill_md_candidate)
+                {
                     let content = std::fs::read_to_string(&skill_md).map_err(|e| e.to_string())?;
                     let scan_meta = local_match
                         .clone()
@@ -1069,17 +1108,6 @@ async fn main() {
             dry_run,
         }) => (|| -> Result<(), String> {
             let tracker = InstalledTracker::new(&root_dir);
-            let installed = tracker
-                .list_skills()
-                .map_err(|e| e.to_string())?
-                .into_iter()
-                .find(|s| s.skill_id == skill || s.name == skill)
-                .ok_or_else(|| {
-                    format!(
-                        "Installed skill '{}' not found in .installed-skills.json.",
-                        skill
-                    )
-                })?;
 
             #[derive(Serialize)]
             struct RemoveSkillOut {
@@ -1092,11 +1120,12 @@ async fn main() {
             }
 
             if dry_run {
+                let planned = tracker.plan_uninstall(&skill).map_err(|e| e.to_string())?;
                 let out = RemoveSkillOut {
                     status: "DRY_RUN".to_string(),
-                    skill_id: installed.skill_id.clone(),
-                    name: installed.name.clone(),
-                    installation_path: installed.installation_path.clone(),
+                    skill_id: planned.skill_id,
+                    name: planned.name,
+                    installation_path: planned.installation_path,
                     removed_from_ledger: false,
                     removed_from_disk: false,
                 };
@@ -1110,6 +1139,18 @@ async fn main() {
                     return Ok(());
                 }
             }
+
+            let installed = tracker
+                .list_skills()
+                .map_err(|e| e.to_string())?
+                .into_iter()
+                .find(|s| s.skill_id == skill || s.name == skill)
+                .ok_or_else(|| {
+                    format!(
+                        "Installed skill '{}' not found in .installed-skills.json.",
+                        skill
+                    )
+                })?;
 
             if !yes {
                 if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
