@@ -23,7 +23,7 @@ authors = ["callmetechnophile"]
 license = "Apache-2.0"
 repository = "https://github.com/callmetechnophile/skills"
 documentation = "https://github.com/callmetechnophile/skills#readme"
-rust-version = "1.88"
+rust-version = "1.89"
 
 [workspace.dependencies]
 router-core = { version = "1.0.0-rc.1", path = "crates/router-core" }
@@ -53,6 +53,6 @@ regex = "1.10"
 uuid = { version = "1.8", features = ["v4", "serde"] }
 chrono = { version = "0.4", features = ["serde"] }
 async-trait = "0.1"
-rusqlite = { version = "0.32", features = ["bundled"] }
+rusqlite = { version = "0.41", features = ["bundled"] }
 fd-lock = "4"
 ort = { version = "2.0.0-rc.10", default-features = false, features = ["std", "load-dynamic"] }

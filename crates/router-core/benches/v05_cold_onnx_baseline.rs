@@ -112,6 +112,7 @@ mod impl_cold {
             }
             return -1.0;
         }
+        #[allow(unreachable_code)]
         0.0
     }
 
