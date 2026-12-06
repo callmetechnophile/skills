@@ -15,7 +15,8 @@ pub use embedding_provider::{
     DEFAULT_INDEX_BATCH_SIZE, DEFAULT_MODEL_ID, MAX_BATCH_SIZE, MAX_INPUT_BYTES, MAX_SEQ_LEN,
 };
 pub use retrieval_backend::{
-    HybridRetrievalBackend, RetrievalBackend, RetrievalMode, RetrievalResponse,
+    ConfidenceBand, ConfidenceConfig, HybridRetrievalBackend, RetrievalBackend, RetrievalMode,
+    RetrievalResponse,
 };
 
 #[derive(Error, Debug)]
@@ -68,6 +69,8 @@ pub struct RankedSkill {
     pub skill: SkillMetadata,
     #[serde(rename = "relevanceScore")]
     pub relevance_score: f32,
+    #[serde(rename = "confidenceScore", default)]
+    pub confidence_score: f32,
     #[serde(rename = "scoreBreakdown")]
     pub score_breakdown: RankingBreakdown,
     #[serde(rename = "securityResult")]
@@ -160,10 +163,16 @@ impl LexicalMatcher {
         field_len
     }
 
-    pub fn compute_bm25_scores(&self, skills: &[SkillMetadata], query: &str) -> Vec<f32> {
+    /// Compute `(bm25_score, idf_coverage)` pairs for each skill in `skills`.
+    /// `idf_coverage` is in `[0.0, 1.0]` and measures the IDF-weighted fraction of query tokens matched.
+    pub fn compute_bm25_with_coverage(
+        &self,
+        skills: &[SkillMetadata],
+        query: &str,
+    ) -> Vec<(f32, f32)> {
         let query_tokens = self.tokenize(query);
         if query_tokens.is_empty() || skills.is_empty() {
-            return vec![0.0; skills.len()];
+            return vec![(0.0, 0.0); skills.len()];
         }
 
         let query_bytes: Vec<&[u8]> = query_tokens.iter().map(|s| s.as_bytes()).collect();
@@ -213,20 +222,23 @@ impl LexicalMatcher {
             .iter()
             .map(|&d| ((1.0 + (n - d + 0.5) / (d + 0.5)).ln()).max(0.0))
             .collect();
+        let total_idf: f32 = idfs.iter().sum();
 
         let norm_query = query.to_lowercase().trim().to_string();
-        let mut scores = Vec::with_capacity(n_docs);
+        let mut results = Vec::with_capacity(n_docs);
 
         for (doc_idx, skill) in skills.iter().enumerate() {
             let doc_len = doc_lens[doc_idx];
             let row = &doc_q_tfs[doc_idx * q_len..(doc_idx + 1) * q_len];
             let mut score: f32 = 0.0;
+            let mut matched_idf: f32 = 0.0;
 
             for q_idx in 0..q_len {
                 let tf = row[q_idx];
                 if tf == 0.0 {
                     continue;
                 }
+                matched_idf += idfs[q_idx];
                 let num = tf * (self.k1 + 1.0);
                 let denom = tf + self.k1 * (1.0 - self.b + self.b * (doc_len / avg_doc_len));
                 score += idfs[q_idx] * (num / denom);
@@ -234,12 +246,26 @@ impl LexicalMatcher {
 
             if contains_ascii_ignore_case(&skill.name, &norm_query) {
                 score += 3.0;
+                matched_idf = total_idf;
             }
 
-            scores.push(score.max(0.0));
+            let idf_cov = if total_idf > 0.0 {
+                (matched_idf / total_idf).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+
+            results.push((score.max(0.0), idf_cov));
         }
 
-        scores
+        results
+    }
+
+    pub fn compute_bm25_scores(&self, skills: &[SkillMetadata], query: &str) -> Vec<f32> {
+        self.compute_bm25_with_coverage(skills, query)
+            .into_iter()
+            .map(|(s, _)| s)
+            .collect()
     }
 
     pub fn compute_bm25(&self, skills: &[SkillMetadata], query: &str) -> Vec<(SkillMetadata, f32)> {
@@ -509,6 +535,7 @@ impl HybridRanker {
             scored.push(RankedSkill {
                 skill: skill.clone(),
                 relevance_score: rounded_total,
+                confidence_score: (relevance_score.clamp(0.0, 1.0) * 10000.0).round() / 10000.0,
                 score_breakdown: RankingBreakdown {
                     task_relevance: ((relevance_score * self.weights.relevance) * 1000.0).round()
                         / 1000.0,

@@ -8,8 +8,8 @@ use skill_discovery::{
 };
 use skill_lifecycle::InstalledTracker;
 use skill_ranking::{
-    EmbeddingProvider, HybridRanker, HybridRetrievalBackend, ModelManager, RankedSkill,
-    RetrievalBackend, RetrievalMode,
+    ConfidenceBand, EmbeddingProvider, HybridRanker, HybridRetrievalBackend, ModelManager,
+    RankedSkill, RetrievalBackend, RetrievalMode,
 };
 use skill_registry::{CatalogFilter, CatalogueStore, LocalRegistry, RegistryProvider};
 use skill_security::{TrustPolicy, TrustScanner};
@@ -519,6 +519,10 @@ impl SkillRouter {
             mode_used: resp.mode_used,
             fallback_used: resp.fallback_used,
             fallback_reason: resp.fallback_reason,
+            abstained: resp.abstained,
+            confidence_band: resp.confidence_band,
+            top_confidence: resp.top_confidence,
+            abstention_reason: resp.abstention_reason,
             results: resp.ranked,
             cache_warnings,
         })
@@ -655,6 +659,14 @@ pub struct EnterpriseSearchResult {
     pub mode_used: String,
     pub fallback_used: bool,
     pub fallback_reason: Option<String>,
+    #[serde(default)]
+    pub abstained: bool,
+    #[serde(default)]
+    pub confidence_band: ConfidenceBand,
+    #[serde(default)]
+    pub top_confidence: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub abstention_reason: Option<String>,
     pub results: Vec<RankedSkill>,
     /// Best-effort SQLite embedding cache write warnings (in-memory search still succeeds).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

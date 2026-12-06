@@ -813,17 +813,33 @@ async fn main() {
                 print_json(&res)
             } else {
                 println!(
-                    "=== SQLite Catalogue Search '{}' (mode: {}, candidates: {}) ===",
-                    res.query, res.mode_used, res.candidates_evaluated
+                    "=== SQLite Catalogue Search '{}' (mode: {}, candidates: {}, confidence: {} [{:.4}]) ===",
+                    res.query,
+                    res.mode_used,
+                    res.candidates_evaluated,
+                    res.confidence_band.as_str(),
+                    res.top_confidence
                 );
                 if let Some(reason) = &res.fallback_reason {
                     println!("Fallback notice: {}", reason);
                 }
-                for r in &res.results {
+                if res.abstained {
                     println!(
-                        "- {} (Score: {:.4}, Trust: {})",
-                        r.skill.name, r.relevance_score, r.skill.security_status
+                        "No suitable skill found (abstained: {}).",
+                        res.abstention_reason
+                            .as_deref()
+                            .unwrap_or("insufficient confidence")
                     );
+                } else {
+                    for r in &res.results {
+                        println!(
+                            "- {} (Score: {:.4}, Confidence: {:.4}, Trust: {})",
+                            r.skill.name,
+                            r.relevance_score,
+                            r.confidence_score,
+                            r.skill.security_status
+                        );
+                    }
                 }
                 Ok(())
             }

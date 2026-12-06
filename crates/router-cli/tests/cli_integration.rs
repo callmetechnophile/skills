@@ -797,3 +797,63 @@ fn test_cli_inspect_rejects_external_and_dangling_skill_md_symlink() {
     let _ = std::fs::remove_dir_all(&root);
     let _ = std::fs::remove_dir_all(&ext_dir);
 }
+
+#[test]
+fn test_cli_v06_search_abstention_and_confidence_json() {
+    let root = setup_temp_workspace("cli_v06_abstention");
+    std::fs::create_dir_all(root.join("skills/community/postgres-tuning")).unwrap();
+    std::fs::write(
+        root.join("skills/community/postgres-tuning/SKILL.md"),
+        "---\nname: postgres-tuning\ndescription: Postgres query optimization and index tuning\n---\n# Postgres Tuning",
+    )
+    .unwrap();
+    std::fs::create_dir_all(root.join("skills/community/docker-compose")).unwrap();
+    std::fs::write(
+        root.join("skills/community/docker-compose/SKILL.md"),
+        "---\nname: docker-compose\ndescription: Multi-container orchestration\n---\n# Docker Compose",
+    )
+    .unwrap();
+    let idx = Command::new(bin())
+        .args(["--root", root.to_str().unwrap(), "--json", "index"])
+        .output()
+        .unwrap();
+    assert!(idx.status.success());
+
+    // Out-of-domain negative query must abstain with explicit reason and empty results
+    let neg_out = Command::new(bin())
+        .args([
+            "--root",
+            root.to_str().unwrap(),
+            "--json",
+            "search",
+            "beekeeping varroa mite oxalic acid vaporization dosage",
+        ])
+        .output()
+        .unwrap();
+    assert!(neg_out.status.success());
+    let neg_json: serde_json::Value = serde_json::from_slice(&neg_out.stdout).unwrap();
+    assert_eq!(neg_json["abstained"], true);
+    assert!(neg_json["abstention_reason"].as_str().is_some());
+    assert!(neg_json["top_confidence"].as_f64().unwrap() < 0.42);
+    assert_eq!(neg_json["results"].as_array().unwrap().len(), 0);
+
+    // Strong in-domain positive query must return ranked results without abstaining
+    let pos_out = Command::new(bin())
+        .args([
+            "--root",
+            root.to_str().unwrap(),
+            "--json",
+            "search",
+            "postgres query optimization",
+        ])
+        .output()
+        .unwrap();
+    assert!(pos_out.status.success());
+    let pos_json: serde_json::Value = serde_json::from_slice(&pos_out.stdout).unwrap();
+    assert_eq!(pos_json["abstained"], false, "pos_json={}", pos_json);
+    assert!(pos_json["abstention_reason"].is_null());
+    assert!(pos_json["top_confidence"].as_f64().unwrap() >= 0.42);
+    assert!(!pos_json["results"].as_array().unwrap().is_empty());
+
+    let _ = std::fs::remove_dir_all(&root);
+}
