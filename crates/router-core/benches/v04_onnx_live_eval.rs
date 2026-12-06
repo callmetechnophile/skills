@@ -105,6 +105,7 @@ mod live_impl {
     };
     use skill_registry::{CatalogueStore, LocalRegistry, SkillMetadata, StoredEmbedding};
     use std::fs;
+    #[allow(unused_imports)]
     use std::process::Command;
     use std::time::Instant;
 

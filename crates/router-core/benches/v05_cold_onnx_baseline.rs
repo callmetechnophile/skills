@@ -11,6 +11,7 @@ mod impl_cold {
     use skill_registry::{CatalogueStore, LocalRegistry, StoredEmbedding};
     use std::fs;
     use std::path::PathBuf;
+    #[allow(unused_imports)]
     use std::process::{Command, ExitCode};
     use std::time::Instant;
 

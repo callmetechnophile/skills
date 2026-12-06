@@ -13,6 +13,7 @@ jobs:
   validate-release:
     name: Validate Version, Format & Tests
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout Code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -48,6 +49,7 @@ jobs:
     name: Build (${{ matrix.target }})
     needs: [validate-release]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -131,10 +133,12 @@ jobs:
           name: release-${{ matrix.target }}
           path: dist/skill-router-*
           if-no-files-found: error
+          retention-days: 14
 
   publish-release:
     name: Checksums & GitHub Release
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     needs: [build-release]
     permissions:
       contents: write
@@ -163,6 +167,7 @@ jobs:
           name: release-bundle-with-checksums
           path: release-assets/*
           if-no-files-found: error
+          retention-days: 30
 
       - name: Create GitHub Release (Tag Builds Only)
         if: startsWith(github.ref, 'refs/tags/v')
