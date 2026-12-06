@@ -4,6 +4,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 
 const repoRoot = path.resolve(import.meta.dirname, '..');
+const ledgerPath = path.join(repoRoot, 'target', 'publish-ledger.json');
 
 // Strict topological publication order: leaves -> core -> public facade/CLI
 export const PUBLISH_ORDER = [
@@ -48,6 +49,43 @@ function detectCargoAuth() {
   return {
     configured: hasEnvToken || hasCredFile,
     source: hasEnvToken ? 'CARGO_REGISTRY_TOKEN' : (hasCredFile ? 'cargo-credentials-file' : 'none'),
+  };
+}
+
+function loadLedger(version) {
+  if (!fs.existsSync(ledgerPath)) {
+    return { version, updated_at: new Date().toISOString(), crates: {} };
+  }
+  const parsed = JSON.parse(fs.readFileSync(ledgerPath, 'utf8'));
+  if (parsed.version !== version) {
+    return { version, updated_at: new Date().toISOString(), crates: {} };
+  }
+  return parsed;
+}
+
+function saveLedger(ledger) {
+  fs.mkdirSync(path.dirname(ledgerPath), { recursive: true });
+  ledger.updated_at = new Date().toISOString();
+  const tmp = `${ledgerPath}.tmp-${process.pid}`;
+  fs.writeFileSync(tmp, JSON.stringify(ledger, null, 2) + '\n', 'utf8');
+  fs.renameSync(tmp, ledgerPath);
+}
+
+async function fetchCratesIoVersionState(crateName, targetVersion) {
+  const url = `https://crates.io/api/v1/crates/${encodeURIComponent(crateName)}`;
+  const res = await fetch(url, { headers: { 'User-Agent': 'skill-router-release/1.0' } });
+  if (res.status === 404) {
+    return { crateExists: false, matchingVersionExists: false, versions: [] };
+  }
+  if (!res.ok) {
+    throw new Error(`crates.io API returned HTTP ${res.status} for ${crateName}`);
+  }
+  const body = await res.json();
+  const versions = Array.isArray(body?.versions) ? body.versions.map((v) => v.num) : [];
+  return {
+    crateExists: true,
+    matchingVersionExists: versions.includes(targetVersion),
+    versions,
   };
 }
 
@@ -115,13 +153,12 @@ async function main() {
     for (const line of listed.split(/\r?\n/)) {
       const trimmed = line.trim();
       if (!trimmed) continue;
-      if (trimmed === '.env' || trimmed.startsWith('.env.') && trimmed !== '.env.example' || /credentials/i.test(trimmed)) {
+      if (trimmed === '.env' || (trimmed.startsWith('.env.') && trimmed !== '.env.example') || /credentials/i.test(trimmed)) {
         throw new Error(`Blocked sensitive file in package list for ${crate.name}: ${trimmed}`);
       }
     }
   }
 
-  // Full workspace publish dry-run (verifies all 13 crates together without uploading)
   console.log('\nRunning full workspace cargo publish --workspace --dry-run --locked...');
   const dryRunArgs = ['publish', '--workspace', '--dry-run', '--locked'];
   if (allowDirty) dryRunArgs.push('--allow-dirty');
@@ -138,21 +175,37 @@ async function main() {
     return;
   }
 
+  const ledger = loadLedger(workspaceVersion);
   const published = [];
   try {
     for (let i = 0; i < PUBLISH_ORDER.length; i++) {
       const crate = PUBLISH_ORDER[i];
+      const regState = await fetchCratesIoVersionState(crate.name, workspaceVersion);
+      if (regState.matchingVersionExists) {
+        console.log(`\n[${i + 1}/${PUBLISH_ORDER.length}] Skipping ${crate.name}@${workspaceVersion} (already published on crates.io).`);
+        ledger.crates[crate.name] = { status: 'published', resumed: true, timestamp: new Date().toISOString() };
+        saveLedger(ledger);
+        published.push(`${crate.name}@${workspaceVersion}`);
+        continue;
+      }
+
       console.log(`\n[${i + 1}/${PUBLISH_ORDER.length}] Publishing ${crate.name}@${workspaceVersion} to crates.io...`);
       runCargo(['publish', '--locked', '--manifest-path', crate.manifest]);
+      ledger.crates[crate.name] = { status: 'published', resumed: false, timestamp: new Date().toISOString() };
+      saveLedger(ledger);
       published.push(`${crate.name}@${workspaceVersion}`);
+
       if (i < PUBLISH_ORDER.length - 1) {
         await waitForCratesIoPropagation(crate.name, workspaceVersion);
       }
     }
     console.log('\nSuccessfully published all crates:', published);
   } catch (err) {
+    saveLedger(ledger);
     console.error('\nPublication stopped due to error:', err instanceof Error ? err.message : String(err));
-    console.error('Crates published before failure:', published.length > 0 ? published : 'none');
+    console.error('Durable ledger saved at:', ledgerPath);
+    console.error('Crates published so far:', published.length > 0 ? published : 'none');
+    console.error('To resume safely from the next unpublished crate, re-run: node scripts/publish-crates.mjs --publish');
     process.exitCode = 1;
   }
 }

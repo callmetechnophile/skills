@@ -25,7 +25,13 @@ def normalize_utc_timestamp(ts: str) -> str:
     return parsed.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def validate_independence_record(ind_path: Path, rev_a: str, rev_b: str, require_verified: bool) -> dict:
+def validate_independence_record(
+    ind_path: Path,
+    rev_a: str,
+    rev_b: str,
+    require_verified: bool,
+    expected_shas: dict[str, str] | None = None,
+) -> dict:
     if not ind_path.is_file():
         raise FileNotFoundError(f"Missing reviewer independence record: {ind_path}")
     try:
@@ -55,8 +61,14 @@ def validate_independence_record(ind_path: Path, rev_a: str, rev_b: str, require
                 if entry.get(flag) is not True:
                     raise ValueError(f"Reviewer {rid!r} failed independence check: {flag} != true")
             normalize_utc_timestamp(entry.get("submitted_at_utc", ""))
-            if not re.fullmatch(r"[0-9a-f]{64}", str(entry.get("submission_sha256", ""))):
+            recorded_sha = str(entry.get("submission_sha256", ""))
+            if not re.fullmatch(r"[0-9a-f]{64}", recorded_sha):
                 raise ValueError(f"Reviewer {rid!r} missing valid submission_sha256")
+            if expected_shas is not None and rid in expected_shas and recorded_sha != expected_shas[rid]:
+                raise ValueError(
+                    f"Reviewer {rid!r} submission_sha256 mismatch: "
+                    f"record has {recorded_sha}, file has {expected_shas[rid]}"
+                )
     return rec
 
 
@@ -209,8 +221,16 @@ def analyze(
     if rev_a == rev_b:
         raise ValueError(f"Submissions are not independent: identical reviewer_id {rev_a!r}")
 
+    sha_a = hashlib.sha256(reviewer_a_csv.read_bytes()).hexdigest()
+    sha_b = hashlib.sha256(reviewer_b_csv.read_bytes()).hexdigest()
     ind_path = independence_record or (pkg_dir / "recruitment" / "reviewer_independence_record.json")
-    ind_doc = validate_independence_record(ind_path, rev_a, rev_b, require_verified=(out_dataset is not None))
+    ind_doc = validate_independence_record(
+        ind_path,
+        rev_a,
+        rev_b,
+        require_verified=(out_dataset is not None),
+        expected_shas={rev_a: sha_a, rev_b: sha_b},
+    )
     if out_dataset is not None and synthetic_fixture:
         raise ValueError(
             "Cannot export synthetic test fixture as human-audited-v3 dataset; "
