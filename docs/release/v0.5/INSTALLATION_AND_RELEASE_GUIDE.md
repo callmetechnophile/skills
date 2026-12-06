@@ -24,7 +24,14 @@ cargo install --path crates/router-cli
 
 # Or directly from GitHub
 cargo install --git https://github.com/callmetechnophile/skills.git --package router-cli
+# Upgrade CLI binary to latest main
+cargo install --git https://github.com/callmetechnophile/skills.git --package router-cli --force
+
+# Uninstall CLI binary (preserves .agents/skills/, .installed-skills.json, .skill-router/, and catalog/)
+cargo uninstall router-cli
 ```
+
+*(Note: `crates.io` publication has not occurred yet; do not use `cargo install router-cli` without `--git` or `--path`.)*
 
 On Windows without MSVC `link.exe`:
 ```powershell
@@ -50,7 +57,7 @@ sha256sum -c SHA256SUMS.txt
 Get-FileHash .\skill-router-*.zip -Algorithm SHA256
 ```
 
-*(Note: No `v0.5.0` binary release is published yet; `v0.5.0` remains untagged pending `V0.5-AC-08`.)*
+*(Note: No `v0.5.0` binary release is published yet; `v0.5.0` remains untagged pending `V0.5-AC-08`. `aarch64-unknown-linux-gnu` is not yet in the CI release matrix.)*
 
 ---
 
@@ -95,7 +102,14 @@ Optional neural retrieval (`--features onnx`) uses `ort` (`load-dynamic`, CPU ex
 
 Skill Router is a **strictly CLI-only architecture** (no GUI or web dashboard; `OPT-03` TUI remains deferred), exposing all 18 subcommands through `skill-router` (with `IsTerminal` + `NO_COLOR` TTY/plain-pipe styling and `--json` output).
 
-- **State Files:** Installed skills live under `.agents/skills/<skill>/`, tracked by `.installed-skills.json`. Mutations are serialized by `<ledger>.lock` (`fd-lock`, `10 s` default timeout, overridable via `SKILL_ROUTER_LOCK_TIMEOUT_MS`) and journaled in `.skill-router-tx.json` (`Prepared` / `Committed` / `RolledBack`).
+- **Runtime Resource Layout:**
+  1. **CLI Executable:** `~/.cargo/bin/skill-router` (or `target/release/skill-router`).
+  2. **Skill Catalogue:** `skills/core/` and `skills/community/` (`3,241` tracked skills) + `router.md`.
+  3. **SQLite Database & Runtime Cache:** `catalog/skills.db` (FTS5 + cached `skill_embeddings`) and `catalog/skillsdirectory-index.json`.
+  4. **ONNX Model (Optional):** `.skill-router/models/<model-id>/` (or `SKILL_ROUTER_MODEL_DIR`).
+  5. **User Configuration:** Environment variables (`ORT_DYLIB_PATH`, `SKILL_ROUTER_MODEL_DIR`, `SKILL_ROUTER_LOCK_TIMEOUT_MS`, `SKILL_ROUTER_GITHUB_API_BASE`) and `--root` / `--agent` / `--no-network` flags.
+  6. **Installed Skill Directories & Lifecycle State:** `.agents/skills/<skill>/`, `.installed-skills.json`, `<ledger>.lock`, and `.skill-router-tx.json` (`Prepared` / `Committed` / `RolledBack`). Uninstalling `router-cli` via `cargo uninstall` never deletes user skill data or configuration.
+- **Open Security Follow-Ups:** [Issue #14](https://github.com/callmetechnophile/skills/issues/14) (backup-parent symlink hardening) and [Issue #15](https://github.com/callmetechnophile/skills/issues/15) (`SKILL.md` symlink checks in `inspect` and `remove-skill --dry-run`) remain open and tracked separately from `V0.5-AC-08`.
 - **Pre/Post-Upgrade Verification & Diagnostics:**
   ```bash
   skill-router doctor
