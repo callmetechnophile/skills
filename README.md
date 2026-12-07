@@ -10,8 +10,9 @@
 - **Technical Description:** Native Rust workspace for decomposing developer tasks, indexing and searching large skill catalogues (`3,241+` skills), scanning third-party skill instructions for security risks, and managing cross-process-safe local skill installations.
 - **Problem Statement:** AI coding agents need reliable, low-latency, offline-capable discovery and safe installation of domain-specific skills without silent ledger corruption, unbounded embedding memory spikes, or unvetted remote code execution.
 - **Intended Users:** AI agent runtime integrators (`antigravity`, `claude-code`, `codex`, `cursor`, `gemini-cli`, `copilot`), CLI developers, and retrieval/reliability researchers.
-- **Current Development Version:** Cargo workspace `1.0.0-rc.1` (V1 release candidate; `V0.5-AC-08` external human review explicitly **DEFERRED**).
+- **Current Release Status:** `1.0.0-rc.1` published on [crates.io](https://crates.io/crates/skill-router/1.0.0-rc.1) and as a [GitHub Pre-release (`v1.0.0-rc.1`)](https://github.com/callmetechnophile/skills/releases/tag/v1.0.0-rc.1); `V0.5-AC-08` external human review remains **DEFERRED**.
 - **Repository:** https://github.com/callmetechnophile/skills
+- **crates.io Package:** https://crates.io/crates/skill-router
 - **License:** `Apache-2.0` (verified in `Cargo.toml`)
 
 ---
@@ -26,8 +27,8 @@ Skill Router is a **strictly CLI-first product** (no GUI, Electron/Tauri shell, 
   - Hybrid ranking with BM25 lexical scoring, character 3-gram similarity, optional local ONNX neural embeddings (`all-MiniLM-L6-v2`), RRF, and calibrated score fusion, with deterministic offline BM25 fallback.
   - Static trust scanning (`TrustScanner` / `TrustPolicy`) and canonical length-prefixed SHA-256 directory verification.
   - Cross-process `fd-lock` advisory locking, `.skill-router-tx.json` crash recovery, and dangling-symlink-safe rollback (`install-skill`, `verify-skills`, `list-skills`, `check-updates`).
-- **Implemented (Provisional V0.6 on PR #18):**
-  - Absolute retrieval confidence calibration (`ConfidenceBand`, IDF-weighted lexical coverage + raw cosine similarity) and rank-1 out-of-domain abstention ([Issue #8](https://github.com/callmetechnophile/skills/issues/8); provisional pending expanded independent negative-query evaluation).
+- **Implemented (V0.6 on `main`):**
+  - Absolute retrieval confidence calibration (`ConfidenceBand`, IDF-weighted lexical coverage + raw cosine similarity) and rank-1 out-of-domain abstention (provisional pending expanded independent negative-query evaluation).
 - **Planned / Deferred:**
   - `V0.5-AC-08`: Independent blinded human relevance annotation (`NOT VERIFIED`; annotation package `v1.3.0` also provides single-reviewer provisional evaluation via `score_annotations.py --mode single` -> `single-reviewer-provisional`, which keeps `V0.5-AC-08: NOT VERIFIED` and hard-blocks `human-audited-v3` promotion).
   - `OPT-03`: Optional `ratatui` TUI (deferred).
@@ -36,23 +37,25 @@ Skill Router is a **strictly CLI-first product** (no GUI, Electron/Tauri shell, 
 
 ## 3. Architecture
 
-### Workspace Crates (13 Members)
+### Workspace Crates (13 Members — Published at `1.0.0-rc.1`)
 
-| Crate | Responsibility | Key Interfaces | Internal Dependencies | Pipeline Position |
+End users only need to install **`skill-router`** (`cargo install skill-router --version 1.0.0-rc.1`); Cargo resolves the internal workspace crates automatically.
+
+| Crate (crates.io) | Responsibility | Key Interfaces | Internal Dependencies | Pipeline Position |
 |---|---|---|---|---|
-| `task-intelligence` | Task normalization & complexity scoring (`LOW`/`MEDIUM`/`HIGH`) | `TaskNormalizer`, `ComplexityAnalyzer` | None | Stage 1 (Triage) |
-| `issue-analyzer` | Component-bounded issue decomposition (`sort-the-issue`) | `IssueSorter` | `task-intelligence` | Stage 2 (Decompose) |
-| `skill-registry` | `SKILL.md` frontmatter parsing, canonical directory SHA-256, store traits | `SkillMetadata`, `CatalogueStore`, `IndexBuilder`, `compute_directory_sha256` | None | Core Data / Traits |
-| `skill-discovery` | Local, installed, GitHub tree, and SQLite FTS5 catalogue search/sync | `LocalRegistry`, `SqliteCatalogueStore`, `DirectoryResolver` | `skill-registry` | Stage 3 (Discover) |
-| `skill-ranking` | BM25, 3-gram, ONNX embedding provider, hybrid fusion backends | `LexicalMatcher`, `HybridRetrievalBackend`, `EmbeddingProvider`, `ModelManager` | `skill-registry` | Stage 4 (Rank) |
-| `skill-security` | Static prompt-injection, exfiltration, and destructive-command scanner | `TrustScanner`, `TrustPolicy` | `skill-registry` | Stage 5 (Trust Gate) |
-| `skill-activation` | Activation planning and directory hash verification | `ActivationPlanner` | `skill-registry`, `skill-security` | Stage 6 (Activate) |
-| `skill-lifecycle` | Cross-process `fd-lock`, transactional install/rollback, `recover()` | `InstalledTracker`, `InstallOptions` | `skill-registry`, `skill-discovery`, `skill-security` | Lifecycle / Persistence |
-| `agent-orchestrator` | Dependency DAG topological scheduling & mode selection (A/B/C) | `DependencyGraph` | None | Stage 7 (Schedule) |
-| `runtime-adapters` | Target runtime configuration formatting (`antigravity`, `codex`, etc.) | `RuntimeAdapter` | None | Stage 8 (Adapt) |
-| `execution-engine` | Multi-wave execution plan formatting & handoff | `ExecutionEngine` | `agent-orchestrator`, `runtime-adapters` | Stage 9 (Execute Plan) |
+| `skill-router-task-intelligence` | Task normalization & complexity scoring (`LOW`/`MEDIUM`/`HIGH`) | `TaskNormalizer`, `ComplexityAnalyzer` | None | Stage 1 (Triage) |
+| `skill-router-issue-analyzer` | Component-bounded issue decomposition (`sort-the-issue`) | `IssueSorter` | `skill-router-task-intelligence` | Stage 2 (Decompose) |
+| `skill-router-skill-registry` | `SKILL.md` frontmatter parsing, canonical directory SHA-256, store traits | `SkillMetadata`, `CatalogueStore`, `IndexBuilder`, `compute_directory_sha256` | None | Core Data / Traits |
+| `skill-router-skill-discovery` | Local, installed, GitHub tree, and SQLite FTS5 catalogue search/sync | `LocalRegistry`, `SqliteCatalogueStore`, `DirectoryResolver` | `skill-router-skill-registry` | Stage 3 (Discover) |
+| `skill-router-skill-ranking` | BM25, 3-gram, ONNX embedding provider, hybrid fusion backends | `LexicalMatcher`, `HybridRetrievalBackend`, `EmbeddingProvider`, `ModelManager` | `skill-router-skill-registry` | Stage 4 (Rank) |
+| `skill-router-skill-security` | Static prompt-injection, exfiltration, and destructive-command scanner | `TrustScanner`, `TrustPolicy` | `skill-router-skill-registry` | Stage 5 (Trust Gate) |
+| `skill-router-skill-activation` | Activation planning and directory hash verification | `ActivationPlanner` | `skill-router-skill-registry`, `skill-router-skill-security` | Stage 6 (Activate) |
+| `skill-router-skill-lifecycle` | Cross-process `fd-lock`, transactional install/rollback, `recover()` | `InstalledTracker`, `InstallOptions` | `skill-router-skill-registry`, `skill-router-skill-discovery`, `skill-router-skill-security` | Lifecycle / Persistence |
+| `skill-router-agent-orchestrator` | Dependency DAG topological scheduling & mode selection (A/B/C) | `DependencyGraph` | None | Stage 7 (Schedule) |
+| `skill-router-runtime-adapters` | Target runtime configuration formatting (`antigravity`, `codex`, etc.) | `RuntimeAdapter` | None | Stage 8 (Adapt) |
+| `skill-router-execution-engine` | Multi-wave execution plan formatting & handoff | `ExecutionEngine` | `skill-router-agent-orchestrator`, `skill-router-runtime-adapters` | Stage 9 (Execute Plan) |
 | `skill-router-core` | End-to-end orchestration, `search_catalogue()`, bounded chunk indexing | `SkillRouter`, `RouteOptions`, `EnterpriseSearchResult` | All 11 domain crates above | Facade / Orchestrator |
-| `skill-router` | Clap CLI binary (`skill-router`) & public `skill_router` library | `SkillRouter`, `Cli`, `Commands` | `skill-router-core` + domain crates | Public Entrypoint |
+| **`skill-router`** | **Primary CLI binary (`skill-router`) & public `skill_router` library** | `SkillRouter`, `Cli`, `Commands` | `skill-router-core` + domain crates | **Single Public Entrypoint** |
 
 ### Data Flow
 
@@ -72,7 +75,7 @@ flowchart LR
 
 ## 4. Retrieval Architecture
 
-- **SQLite FTS5 + BM25:** `SqliteCatalogueStore` (`rusqlite` `0.32` with `bundled` SQLite, WAL mode, `5000 ms` busy timeout) indexes skill names, descriptions, and tags for fast lexical retrieval (`LexicalMatcher`).
+- **SQLite FTS5 + BM25:** `SqliteCatalogueStore` (`rusqlite` with `bundled` SQLite, WAL mode, `5000 ms` busy timeout) indexes skill names, descriptions, and tags for fast lexical retrieval (`LexicalMatcher`).
 - **Optional ONNX Runtime (`--features onnx`):** Uses `ort` (`2.0.0-rc.10`, `load-dynamic` CPU) with `WordPieceTokenizer` (`MAX_SEQ_LEN = 256`, `MAX_INPUT_BYTES = 16 KB`, `MAX_WORD_CHARS = 200`) and dynamic per-batch `seq_len` padding (`DEFAULT_INDEX_BATCH_SIZE = 16`).
 - **Pinned Default Model:** `sentence-transformers/all-MiniLM-L6-v2` (revision `1110a243fdf4706b3f48f1d95db1a4f5529b4d41`, Apache-2.0, `model.onnx` SHA-256 `6fd5d72fe4589f189f8ebc006442dbb529bb7ce38f8082112682524616046452`). Models are **never auto-downloaded**; they must be explicitly installed and verified via `model-install` and `model-verify`.
 - **Hybrid Modes & Fallback:** Supports `LexicalOnly`, `HybridLexicalAndNgram`, `HybridLexicalAndNeural`, `HybridRrf`, and `HybridCalibrated`. If ONNX is not compiled, `ORT_DYLIB_PATH` is missing, or the model fails SHA-256 verification, `HybridRetrievalBackend` falls back deterministically to BM25 and records `fallback_used = true` with `fallback_reason`.
@@ -82,7 +85,7 @@ flowchart LR
 
 ## 5. Installation and Prerequisites
 
-Skill Router is currently **installed from source** (no prebuilt binary releases are published).
+Skill Router `1.0.0-rc.1` is published on [crates.io](https://crates.io/crates/skill-router/1.0.0-rc.1) (`cargo install skill-router --version 1.0.0-rc.1`) and can also be built from source.
 
 ### Supported Operating Systems (CI-Verified)
 - **Linux** (`ubuntu-latest`)
@@ -90,7 +93,7 @@ Skill Router is currently **installed from source** (no prebuilt binary releases
 - **Windows** (`windows-latest`)
 
 ### Prerequisites
-- **Rust Toolchain:** `stable` (Edition `2021`, with `cargo`, `rustfmt`, `clippy`). On Windows, the default MSVC target requires Visual Studio C++ Build Tools (`link.exe`); alternatively install and invoke the GNU toolchain (`cargo +stable-x86_64-pc-windows-gnu ...`).
+- **Rust Toolchain:** `stable` (MSRV `1.89`, Edition `2021`, with `cargo`, `rustfmt`, `clippy`). On Windows, the default MSVC target requires Visual Studio C++ Build Tools (`link.exe`); alternatively install and invoke the GNU toolchain (`cargo +stable-x86_64-pc-windows-gnu ...`).
 - **Git**
 - **SQLite / FTS5:** Bundled via `rusqlite` (`features = ["bundled"]`); no system SQLite installation required.
 - **Node.js `>= 20` (Optional, tests/parity only):** Required only for `npm run test:legacy-archive` and `scripts/parity-harness.mjs`.
@@ -284,7 +287,7 @@ Measured on Windows 11 (`AMD Ryzen 7 250`, `23.31 GB RAM`, `rustc 1.100.0`, `onn
 - **Explicit Boundaries (Not Claimed):**
   - Advisory locks apply to `InstalledTracker` callers; external tools modifying `.agents/skills/` directly bypass coordination.
   - `sync_parent_dir` runs on Unix (`#[cfg(unix)]`) and is a no-op on Windows. Full hardware power-loss atomicity across arbitrary directory renames and JSON ledger files is not claimed.
-  - `V0.5-AC-08` independent multi-reviewer annotation remains `NOT VERIFIED — DEFERRED`, and [Issue #8](https://github.com/callmetechnophile/skills/issues/8) (V0.6 retrieval confidence calibration) remains open.
+  - `V0.5-AC-08` independent multi-reviewer annotation remains `NOT VERIFIED — DEFERRED`.
 
 ---
 
@@ -312,7 +315,8 @@ Local annotation package validation (not run in `.github/workflows/test.yml`):
 - **V0.3:** 13-crate Rust core workspace, parity harness, and enforced benchmark thresholds.
 - **V0.4 (`c1ba5f82`):** SQLite FTS5 catalogue and optional local ONNX embeddings.
 - **V0.5 (Merged to `main` via PR #6 `e29d41b8` and PR #7 `7e6c8cd9`):** Lifecycle locking/recovery, dangling-symlink rollback fix, bounded `173.21 MB` cold ONNX indexing, and `96`-query evaluation. **`v0.5.0` is NOT tagged**; **`V0.5-AC-08` remains `NOT VERIFIED`**.
-- **V0.6 (PR #18 — [Issue #8](https://github.com/callmetechnophile/skills/issues/8)):** Absolute retrieval confidence calibration, rank-1 out-of-domain abstention, and full-corpus offline ONNX evaluation (`100%` negative abstention, `0%` positive false abstention on `real_queries_v3.json`; provisional pending expanded negative-query set).
+- **V0.6 (Merged to `main`):** Absolute retrieval confidence calibration, rank-1 out-of-domain abstention, and full-corpus offline ONNX evaluation (`100%` negative abstention, `0%` positive false abstention on `real_queries_v3.json`; provisional pending expanded negative-query set).
+- **V1 Release Candidate (`v1.0.0-rc.1`):** All 13 workspace crates published to [crates.io](https://crates.io/crates/skill-router/1.0.0-rc.1) with `skill-router` as the single user-facing CLI/library entrypoint, verified via clean external `cargo install skill-router --version 1.0.0-rc.1`, and tagged as a [GitHub Pre-release (`v1.0.0-rc.1`)](https://github.com/callmetechnophile/skills/releases/tag/v1.0.0-rc.1).
 
 ---
 
