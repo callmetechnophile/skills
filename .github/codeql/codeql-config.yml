@@ -1,0 +1,4 @@
+name: "Skill Router CodeQL Config"
+
+paths-ignore:
+  - "skills/community/**/assets/**"
