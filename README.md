@@ -124,19 +124,19 @@ cargo build --release -p skill-router --features onnx
 
 ## 6. Installation, Quick Start & Build from Source
 
-### Quick Start (Intended crates.io & Git Installation)
+### Quick Start (crates.io & Git Installation)
 ```bash
-# Intended installation method once published to crates.io (currently pending release approval):
-cargo install skill-router
+# Install from crates.io (single primary user-facing CLI entrypoint):
+cargo install skill-router --version 1.0.0-rc.1
 
 # Or install directly from source/Git on this branch:
 cargo install --git https://github.com/callmetechnophile/skills.git --package skill-router
 skill-router --version
 skill-router --help
-skill-router doctor
+skill-router doctor --json
 skill-router sort "Optimize Postgres query latency" --json
 ```
-*(On Windows without Visual Studio C++ Build Tools `link.exe`, pass `+stable-x86_64-pc-windows-gnu` to `cargo`. Minimum Supported Rust Version: `1.89`. `crates.io` publication is not yet active; see [CRATES_IO_ARCHITECTURE.md](docs/release/CRATES_IO_ARCHITECTURE.md) and [INSTALLATION_AND_RELEASE_GUIDE.md](docs/release/v0.5/INSTALLATION_AND_RELEASE_GUIDE.md).)*
+*(On Windows without Visual Studio C++ Build Tools `link.exe`, pass `+stable-x86_64-pc-windows-gnu` to `cargo`. Minimum Supported Rust Version: `1.89`. Published on [crates.io](https://crates.io/crates/skill-router); see [CRATES_IO_ARCHITECTURE.md](docs/release/CRATES_IO_ARCHITECTURE.md) and [INSTALLATION_AND_RELEASE_GUIDE.md](docs/release/v0.5/INSTALLATION_AND_RELEASE_GUIDE.md).)*
 
 ### Rust Library Usage (`skill_router`)
 ```toml
