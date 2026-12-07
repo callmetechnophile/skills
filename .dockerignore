@@ -1,0 +1,5 @@
+.git
+target
+node_modules
+catalog/*.db
+.skill-router

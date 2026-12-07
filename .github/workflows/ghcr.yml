@@ -1,0 +1,30 @@
+name: Publish GHCR Package
+
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish-ghcr:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Log in to GitHub Container Registry
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Build and push skill-router container image
+        run: |
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/skill-router"
+          docker build \
+            -t "${IMAGE}:1.0.0-rc.1" \
+            -t "${IMAGE}:latest" \
+            .
+          docker push "${IMAGE}:1.0.0-rc.1"
+          docker push "${IMAGE}:latest"
